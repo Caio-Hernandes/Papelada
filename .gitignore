@@ -1,6 +1,7 @@
 .venv/
 __pycache__/
 .pytest_cache/
+.pytest_tmp/
 
 # Documentos de verdade têm dados pessoais e nunca entram no repositório.
 /dados/

@@ -55,7 +55,11 @@ class TextoLongo(Exception):
     """O texto não cabe no limite do modelo."""
 
 
-def extrair(texto: str) -> dict:
+class ModeloIndisponivel(Exception):
+    """O Ollama está fora do ar ou sem o modelo. Não é culpa do documento."""
+
+
+def extrair_campos(texto: str) -> dict:
     pedido = {
         "model": MODELO,
         "messages": [{"role": "user", "content": PERGUNTA + texto}],
@@ -76,7 +80,13 @@ def extrair(texto: str) -> dict:
         mensagem = erro.read().decode(errors="replace")
         if erro.code == 400 and "context" in mensagem:
             raise TextoLongo from erro
+        if erro.code == 404:
+            raise ModeloIndisponivel(f"Falta o modelo. Rode: ollama pull {MODELO}") from erro
         raise RuntimeError(f"Ollama respondeu {erro.code}: {mensagem}") from erro
+    except urllib.error.URLError as erro:
+        if isinstance(erro.reason, ConnectionRefusedError):
+            raise ModeloIndisponivel("O Ollama não está aberto. Abra o Ollama para continuar.") from erro
+        raise
 
     if corpo["done_reason"] == "length":
         raise TextoLongo

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from papelada.leitura import ArquivoInvalido, ler, montar_linhas
+from papelada.leitura import ArquivoInvalido, ler_documento, montar_linhas
 
 
 @dataclass
@@ -44,4 +44,4 @@ def test_pagina_sem_trechos():
 
 def test_arquivo_que_nao_e_documento():
     with pytest.raises(ArquivoInvalido):
-        ler(Path(__file__))
+        ler_documento(Path(__file__))

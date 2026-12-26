@@ -1,0 +1,42 @@
+"""O arquivo SQLite, que é ao mesmo tempo o banco e a fila."""
+
+import os
+import sqlite3
+from pathlib import Path
+
+DADOS = Path(os.environ.get("PAPELADA_DADOS", Path(__file__).parent.parent / "dados"))
+
+# Dinheiro em centavos inteiros e datas em AAAA-MM-DD, para somar e ordenar sem surpresa.
+TABELA = """
+CREATE TABLE IF NOT EXISTS documentos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL,
+    arquivo TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'na_fila'
+        CHECK (status IN ('na_fila', 'processando', 'lido', 'revisar', 'falhou')),
+    tentativas INTEGER NOT NULL DEFAULT 0,
+    motivos TEXT NOT NULL DEFAULT '[]',
+    texto TEXT,
+    tipo TEXT,
+    empresa TEXT,
+    mes_referencia TEXT,
+    data_emissao TEXT,
+    vencimento TEXT,
+    valor_bruto INTEGER,
+    desconto INTEGER,
+    valor_total INTEGER,
+    enviado_em TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    processado_em TEXT
+)
+"""
+
+
+def conectar(pasta: Path = DADOS) -> sqlite3.Connection:
+    (pasta / "arquivos").mkdir(parents=True, exist_ok=True)
+    # Cada comando é gravado na hora. O timeout é a espera quando outro processo está gravando.
+    banco = sqlite3.connect(pasta / "papelada.db", timeout=5, autocommit=True)
+    banco.row_factory = sqlite3.Row
+    # WAL deixa a API ler enquanto o worker grava.
+    banco.execute("PRAGMA journal_mode = WAL")
+    banco.execute(TABELA)
+    return banco

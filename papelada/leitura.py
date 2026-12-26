@@ -18,7 +18,7 @@ def _indra():
     return indra_ocr.load()
 
 
-def ler(caminho: Path) -> str:
+def ler_documento(caminho: Path) -> str:
     try:
         paginas = [pagina.lines for _, pagina in _indra().convert(caminho)]
     except InputError as erro:

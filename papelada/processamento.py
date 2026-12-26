@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from papelada.conferencia import conferir
-from papelada.extracao import TextoLongo, extrair
-from papelada.leitura import ler
+from papelada.extracao import TextoLongo, extrair_campos
+from papelada.leitura import ler_documento
 
 
 @dataclass
@@ -20,11 +20,11 @@ class Resultado:
 
 
 def processar(caminho: Path) -> Resultado:
-    texto = ler(caminho)
+    texto = ler_documento(caminho)
     if not texto.strip():
         return Resultado(texto, motivos=["nenhum texto encontrado no documento"])
     try:
-        campos = extrair(texto)
+        campos = extrair_campos(texto)
     except TextoLongo:
         return Resultado(texto, motivos=["documento longo demais para o modelo"])
     return Resultado(texto, campos, conferir(campos, texto))
