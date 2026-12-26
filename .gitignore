@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Documentos de verdade têm dados pessoais e nunca entram no repositório.
+/dados/
+*.db
+*.pdf
+*.png
+*.jpg
+*.jpeg

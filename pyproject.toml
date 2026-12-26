@@ -1,0 +1,16 @@
+[project]
+name = "papelada"
+version = "0.1.0"
+description = "Lê contas, boletos, cupons e recibos com modelos de IA locais"
+requires-python = ">=3.12,<3.14"
+dependencies = ["indra-ocr"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
