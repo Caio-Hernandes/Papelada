@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.14"
 dependencies = [
     "fastapi>=0.168.5",
     "indra-ocr",
+    "pypdfium2>=5.16.0",
     "python-multipart>=0.0.37",
     "uvicorn>=0.58.0",
 ]

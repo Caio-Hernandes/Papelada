@@ -10,7 +10,7 @@ from papelada.utils.formatos import reais
 
 CABECALHO = [
     "arquivo", "tipo", "empresa", "mes_referencia", "data_emissao", "vencimento",
-    "valor_bruto", "desconto", "valor_total", "status", "motivos",
+    "valor_bruto", "desconto", "valor_total", "status", "motivos", "texto",
 ]
 
 
@@ -32,6 +32,8 @@ def gerar_csv(documentos: list[sqlite3.Row]) -> str:
             _dinheiro(d["valor_total"]),
             d["status"],
             _texto(", ".join(json.loads(d["motivos"]))),
+            # Em "outro" não há valores nem vencimento, então o que interessa é o texto.
+            _texto(d["texto"]) if d["tipo"] == "outro" else "",
         ])
     # A marca no início avisa ao Excel que o texto é UTF-8. Sem ela, os acentos quebram.
     return "\ufeff" + saida.getvalue()

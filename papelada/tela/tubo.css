@@ -1,0 +1,45 @@
+/* Filtro de monitor de tubo. A classe "tubo" e a curva vêm do tubo.js, só no modo escuro e em tela larga. */
+
+.tubo {
+  overflow: hidden;
+  /* O fundo ocupa a janela inteira, sem curva, para a tela não ter uma borda aparente. As listras ficam nele,
+     atrás do texto, para não cortar as letras. */
+  background:
+    repeating-linear-gradient(rgb(0 0 0 / .16) 0 2px, transparent 2px 5px),
+    radial-gradient(#1d1f1c, #171816 55%, #0f100e);
+  /* O fundo é mais claro que o do modo escuro, para as listras aparecerem. Os outros tons sobem junto. */
+  --campo: #252824;
+  --realce: #30342e;
+  --linha: #3f443c;
+  --faixa: transparent;
+  --apagado: #98b093;
+}
+.tubo body {
+  height: 100dvh;
+  overflow: hidden auto;
+  background: none;
+  filter: url(#curva);
+  scrollbar-width: none; /* curvada, a barra de rolagem fica feia */
+}
+.tubo body > * { flex-shrink: 0; }
+.tubo body:focus { outline: none; }
+
+/* Por cima de tudo, só um véu das mesmas listras. Não recebe cliques. */
+.tubo::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: repeating-linear-gradient(rgb(0 0 0 / .04) 0 2px, transparent 2px 5px);
+}
+
+/* Brilho só nas letras grandes: nas pequenas, ele embaça os números. */
+.tubo :is(h1, .logo, #total strong, .convite strong) { text-shadow: 0 0 .5em rgb(133 217 125 / .16); }
+.tubo :is(.lido .valor, .cupom .total i) { box-shadow: 0 0 1.25rem rgb(133 217 125 / .13); }
+
+#tubo { width: 3rem; margin-left: .75rem; padding: 0; }
+#tubo svg { width: 1.375rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#tubo[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--cor); color: var(--cor); }
+/* No celular não há espaço para mais um botão no cabeçalho. */
+@media (max-width: 34rem) { #tubo { display: none; } }

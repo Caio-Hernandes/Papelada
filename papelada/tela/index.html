@@ -6,30 +6,94 @@
   <title>Papelada</title>
   <link rel="icon" href="icone.svg">
   <link rel="stylesheet" href="tela.css">
+  <link rel="stylesheet" href="tubo.css">
+  <link rel="stylesheet" href="papel.css">
+  <!-- Antes de desenhar a página, para ela não piscar no modo errado. -->
+  <script>document.documentElement.dataset.modo = localStorage.getItem("modo") ?? "";</script>
+  <script>
+    // A abertura só acontece na página inicial e respeita quem prefere menos movimento.
+    if (!location.hash && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("abrindo");
+  </script>
   <script src="tela.js" type="module"></script>
+  <script src="tubo.js" type="module"></script>
+  <script src="papel.js" type="module"></script>
+  <script src="abertura.js" type="module"></script>
 </head>
 <body>
   <header>
-    <h1><a href="#">Papelada</a></h1>
-    <a id="csv" class="botao" href="/api/documentos.csv" download hidden>Baixar CSV</a>
-    <label class="botao principal">
-      Enviar documentos
-      <input id="arquivos" type="file" multiple accept=".pdf,.png,.jpg,.jpeg" class="escondido">
-    </label>
+    <a class="logo" href="#">Papelada</a>
+    <a id="ver-documentos" class="botao" href="#documentos" hidden></a>
+    <a id="enviar-outro" class="botao principal" href="#" hidden>Enviar outro</a>
+    <button id="tubo" class="botao" type="button" aria-label="Efeito de monitor de tubo" title="Efeito de monitor de tubo" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5q9-2 18 0 1.5 6 0 12-9 2-18 0-1.5-6 0-12zM8 21.5h8M7.5 9.5h9M7.5 13.5h9"/></svg>
+    </button>
+    <button id="papel" class="botao" type="button" aria-label="Efeito de papel" title="Efeito de papel" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5M9.5 12h5.5M9.5 16h5.5"/></svg>
+    </button>
+    <button id="modo" class="botao" type="button">
+      <svg class="sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg>
+      <svg class="lua" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+    </button>
   </header>
 
   <div id="avisos" role="status"></div>
 
-  <main>
-    <section id="vazio" hidden>
-      <h2>Solte aqui suas contas, boletos, cupons e recibos</h2>
-      <p>O Papelada lê cada um e separa empresa, datas e valores. Aceita PDF, PNG e JPG, e nada sai deste computador.</p>
-    </section>
-    <nav id="lista" aria-label="Documentos"></nav>
-    <article id="detalhe" tabindex="-1"></article>
+  <main id="enviar">
+    <h1>Envie uma conta, boleto, cupom ou recibo</h1>
+    <p>O Papelada lê o documento e mostra a empresa, as datas e o valor.</p>
+    <div id="recentes" role="status"></div>
+    <label id="area">
+      <input id="arquivos" type="file" multiple accept=".pdf,.png,.jpg,.jpeg" class="escondido">
+      <span class="convite">
+        <strong>Arraste o arquivo para cá</strong>
+        <span class="botao principal">Escolher arquivo</span>
+        <span>ou cole uma imagem com Ctrl+V</span>
+      </span>
+      <!-- Só um desenho: mostra o que o Papelada procura no papel. -->
+      <span class="cupom" aria-hidden="true">
+        <b>Mercado Exemplo</b>
+        <span>Arroz 5 kg<i>28,90</i></span>
+        <span>Café 500 g<i>18,50</i></span>
+        <span>Leite, 6 un.<i>37,50</i></span>
+        <span class="total">Total<i>84,90</i></span>
+      </span>
+    </label>
+    <p class="nota">PDF, PNG ou JPG, até 20 MB. Nada sai deste computador.</p>
   </main>
 
-  <div id="soltar" hidden>Solte para enviar</div>
+  <main id="documento" tabindex="-1" hidden></main>
+
+  <main id="documentos" tabindex="-1" hidden>
+    <div class="topo">
+      <h1>Meus documentos</h1>
+      <p id="total" aria-live="polite" hidden><strong id="total-valor"></strong><small id="total-nome"></small></p>
+    </div>
+    <div id="filtro">
+      <label class="marcar"><input id="marcar-todos" type="checkbox"> Selecionar todos</label>
+      <span class="botao escolha">
+        <select id="situacao" aria-label="Filtrar pela situação do documento">
+          <option value="">Todos</option>
+          <option value="revisar">Precisa conferir</option>
+          <option value="lido">Prontos</option>
+        </select>
+      </span>
+      <button id="periodo" class="botao" type="button" popovertarget="calendario">Qualquer data</button>
+      <a id="csv" class="botao" href="/api/documentos.csv" download>Baixar planilha</a>
+    </div>
+    <div id="calendario" popover role="dialog" aria-label="Filtrar pela data do documento">
+      <div id="atalhos"></div>
+      <div class="mes">
+        <button id="mes-anterior" type="button" aria-label="Mês anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <strong id="mes" aria-live="polite"></strong>
+        <button id="mes-seguinte" type="button" aria-label="Mês seguinte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="semana" aria-hidden="true"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
+      <div id="dias"></div>
+      <p id="dica" aria-live="polite"></p>
+    </div>
+    <p id="nada" hidden>Nenhum documento com estes filtros.</p>
+    <ul id="lista"></ul>
+  </main>
 
   <dialog id="confirmar">
     <form method="dialog">
@@ -37,9 +101,17 @@
       <p>O <strong id="confirmar-nome"></strong> sai da lista, e a cópia guardada pelo Papelada é apagada. O seu arquivo original não muda.</p>
       <menu>
         <button class="botao">Cancelar</button>
-        <button id="confirmar-sim" class="botao perigo">Excluir</button>
+        <button id="confirmar-sim" class="botao principal">Excluir</button>
       </menu>
     </form>
   </dialog>
+  <!-- Treme o contorno dos botões no efeito de papel (papel.css). -->
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <filter id="tremido" x="-5%" y="-10%" width="110%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency=".018" numOctaves="1" seed="4"/>
+      <feDisplacementMap in="SourceGraphic" scale="9" xChannelSelector="R" yChannelSelector="G"/>
+      <feGaussianBlur stdDeviation=".6"/>
+    </filter>
+  </svg>
 </body>
 </html>

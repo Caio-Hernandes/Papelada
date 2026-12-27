@@ -1,0 +1,117 @@
+/* Efeito de papel: folhas claras sobre uma mesa creme. A classe "papel" vem do papel.js, só no modo claro.
+   No celular não há espaço para o botão no cabeçalho, então o efeito também não aparece. */
+@media (min-width: 34.01rem) {
+  .papel {
+    --folha: #fbf8f1;
+    --faixa: transparent;
+    /* Granulado bem fraco. É um ruído gerado pelo navegador, sempre atrás do texto. */
+    --grao: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .27 0 0 0 0 .15 .4 0 0 0 -.15'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23g)'/%3E%3C/svg%3E");
+    background: var(--grao), var(--fundo);
+  }
+  .papel :is(#area, .ficha, #lista) {
+    background: var(--grao), var(--folha);
+    box-shadow: 0 1px 2px rgb(70 55 25 / .16), 0 10px 24px -10px rgb(70 55 25 / .22);
+  }
+  .papel .ficha { padding: 1.25rem; }
+
+  /* A folha da lista passa um pouco da coluna, como as linhas já passavam. */
+  .papel #lista { margin-inline: -1rem; }
+  .papel #lista li { margin-inline: 0; }
+  .papel #lista li:first-child { border-top-color: transparent; }
+  .papel #lista li:last-child { border-bottom-color: transparent; }
+
+  /* O destaque reto vira um traço de marca-texto, com as pontas irregulares. */
+  .papel :is(.cupom .total i, .lido .valor) {
+    --cor: #c6dc9c;
+    border-radius: .5em .15em .4em .2em / .2em .5em .15em .45em;
+    color: var(--texto);
+  }
+  .papel .cupom { box-shadow: 0 2px 10px rgb(70 55 25 / .18); }
+
+  /* "Precisa conferir" vira um carimbo: moldura dupla, letra maiúscula e a tinta com falhas.
+     As falhas são uma máscara de ruído, que apaga pontinhos da moldura e da letra. */
+  .papel #lista .revisar .direita:last-child {
+    --falhas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='120'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.28' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -4.5 0 0 0 3.6'/%3E%3C/filter%3E%3Crect width='220' height='120' filter='url(%23f)'/%3E%3C/svg%3E");
+    position: relative;
+    margin-top: .375rem;
+    padding: .125rem .75rem;
+    border: 2px solid;
+    border-radius: 4px;
+    background: none;
+    color: #ad2a17;
+    font-size: .9375rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    transform: rotate(-3deg);
+    mask: var(--falhas);
+  }
+  .papel #lista .revisar .direita:last-child::before { content: ""; position: absolute; inset: 1.5px; border: 1px solid; border-radius: 2px; }
+
+  /* Enquanto lê, um lápis rabisca cada linha, no lugar em que o valor vai entrar. */
+  .papel .lendo .vazio { --traco: 7.5rem; position: relative; border-color: rgb(90 84 72 / .5); opacity: 1; animation: none; }
+  .papel .lendo .valor .vazio { --traco: 9.5rem; }
+  .papel .lendo .vazio::before, .papel .lendo .vazio::after { content: ""; position: absolute; opacity: 0; animation: 9s ease-in-out infinite; }
+  .papel .lendo .vazio::before {
+    right: 0;
+    bottom: 0;
+    width: var(--traco);
+    aspect-ratio: 164 / 24;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 24'%3E%3Cpath d='M3 17c4.0 -9 7.2 -9 4.8 -1s0.8 2 4.0 1c4.5 -8 8.1 -8 5.4 -1s0.9 2 4.5 1c4.0 -4 7.2 -4 4.8 -1s0.8 2 4.0 1c3.5 -9 6.3 -9 4.2 -1s0.7 2 3.5 1c3.5 -8 6.3 -8 4.2 -1s0.7 2 3.5 1c4.5 -4 8.1 -4 5.4 -1s0.9 2 4.5 1M61.800000000000004 17c3.5 -10 6.3 -10 4.2 -1s0.7 2 3.5 1c4.5 -9 8.1 -9 5.4 -1s0.9 2 4.5 1c4.0 -11 7.2 -11 4.8 -1s0.8 2 4.0 1c3.5 -10 6.3 -10 4.2 -1s0.7 2 3.5 1c4.0 -8 7.2 -8 4.8 -1s0.8 2 4.0 1M110.7 17c3.5 -9 6.3 -9 4.2 -1s0.7 2 3.5 1c4.0 -10 7.2 -10 4.8 -1s0.8 2 4.0 1c3.5 -9 6.3 -9 4.2 -1s0.7 2 3.5 1c4.0 -10 7.2 -10 4.8 -1s0.8 2 4.0 1c3.5 -10 6.3 -10 4.2 -1s0.7 2 3.5 1c4.0 -11 7.2 -11 4.8 -1s0.8 2 4.0 1' fill='none' stroke='%235f5b54' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat 0 100% / 100% auto;
+    animation-name: rabiscar;
+  }
+  .papel .lendo .vazio::after {
+    right: -1.25rem;
+    bottom: .3rem;
+    width: 1.375rem;
+    height: 1.375rem;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke-linejoin='round'%3E%3Cpath d='M1 23l2-7L17 2l5 5L8 21z' fill='%23e9c46a' stroke='%235a5448' stroke-width='1.2'/%3E%3Cpath d='M1 23l2-7 5 5z' fill='%23f3e3c3' stroke='%235a5448' stroke-width='1.2'/%3E%3Cpath d='M1 23l.8-2.8 2 2z' fill='%23333'/%3E%3Cpath d='M14.500 4.500l5 5' stroke='%235a5448' stroke-width='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
+    animation-name: levar-lapis;
+  }
+  .papel .lendo dl > :nth-child(2) .vazio::before, .papel .lendo dl > :nth-child(2) .vazio::after { animation-delay: 2.6s; }
+  .papel .lendo dl > :nth-child(3) .vazio::before, .papel .lendo dl > :nth-child(3) .vazio::after { animation-delay: 5.2s; }
+
+  /* Botões pintados à mão, como o marca-texto: cantos desiguais e beirada ondulada. A forma fica no ::before,
+     para o filtro ondular só a beirada e a letra continuar nítida. */
+  .papel .botao {
+    --tinta: var(--realce);
+    position: relative;
+    isolation: isolate;
+    border-radius: 1.1em .7em 1.3em .6em / .7em 1.2em .6em 1.1em;
+    background: none;
+    box-shadow: none;
+  }
+  .papel .botao::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--tinta);
+    filter: url(#tremido);
+  }
+  .papel .botao:nth-of-type(even) { border-radius: .7em 1.2em .6em 1.1em / 1.2em .6em 1.1em .7em; }
+  .papel .botao:hover { --tinta: var(--linha); }
+  .papel .principal { --tinta: var(--cor); }
+  .papel :is(.principal:hover, #area:hover .botao) { --tinta: var(--texto); }
+  .papel #papel::before { border: 2.5px solid var(--cor); }
+  .papel .escolha option { border-radius: .7em 1.2em .6em 1.1em / 1.2em .6em 1.1em .7em; }
+  .papel #atalhos button { border-radius: 1.1em .7em 1.3em .6em / .7em 1.2em .6em 1.1em; }
+}
+
+#papel { width: 3rem; margin-left: .75rem; padding: 0; }
+#papel svg { width: 1.375rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#papel[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--cor); color: var(--cor); }
+@media (max-width: 34rem) { #papel { display: none; } }
+@keyframes rabiscar {
+  0% { opacity: .75; clip-path: inset(0 100% 0 0); }
+  26%, 64% { opacity: .75; clip-path: inset(0); }
+  76%, 100% { opacity: 0; clip-path: inset(0); }
+}
+@keyframes levar-lapis {
+  0% { opacity: 0; transform: translateX(calc(var(--traco) * -1)); }
+  3%, 24% { opacity: .85; }
+  26% { transform: none; }
+  30%, 100% { opacity: 0; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .papel .lendo .vazio::before, .papel .lendo .vazio::after { content: none; } }

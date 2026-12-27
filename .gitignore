@@ -10,3 +10,5 @@ __pycache__/
 *.png
 *.jpg
 *.jpeg
+# Estas mostram só documentos fictícios.
+!/docs/images/*.png

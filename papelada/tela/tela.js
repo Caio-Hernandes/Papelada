@@ -1,3 +1,5 @@
+import { iniciarCalendario, periodo } from "./calendario.js";
+
 const TIPOS = {
   conta_de_consumo: "Conta de consumo",
   boleto: "Boleto",
@@ -5,18 +7,13 @@ const TIPOS = {
   recibo: "Recibo",
   outro: "Outro documento",
 };
-const STATUS = {
-  na_fila: "Na fila",
-  processando: "Lendo",
-  lido: "Lido",
-  revisar: "Revisar",
-  falhou: "Falhou",
-};
 const TEM_VENCIMENTO = ["conta_de_consumo", "boleto"];
 
 const $ = (id) => document.getElementById(id);
 let documentos = [];
-let mostrado = ""; // o que está no detalhe agora, para só redesenhar quando mudar
+let desenhado = { lista: "", recentes: "[]", documento: "" }; // para só redesenhar o que mudou
+const recentes = new Set(); // enviados há pouco, cujo resultado a pessoa ainda não abriu
+const marcados = new Set(); // selecionados na lista para baixar
 let paradoDesde = null;
 
 // Cria um elemento. O texto entra sempre como texto, nunca como HTML: ele vem de documentos
@@ -31,145 +28,221 @@ function criar(tag, atributos = {}, ...filhos) {
   return elemento;
 }
 
-const dinheiro = (centavos) =>
-  (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dinheiro = (centavos) => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const data = (iso) => iso.split("-").reverse().join("/");
 const hora = (iso) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 const plural = (n, um, varios) => (n === 1 ? um : varios.replace("%", n));
 const estaPendente = (d) => d.status === "na_fila" || d.status === "processando";
+const estaPronto = (d) => d.status === "lido" || d.status === "revisar";
+const planilha = (ids) => `/api/documentos.csv?${ids.map((id) => `id=${id}`).join("&")}`;
+const contar = (status) => documentos.filter((d) => d.status === status).length;
 
-function etiqueta(status) {
-  return criar("span", { class: `status ${status}` }, STATUS[status]);
+function quando(d) {
+  if (TEM_VENCIMENTO.includes(d.tipo) && d.vencimento) return `vence em ${data(d.vencimento)}`;
+  return d.data_emissao ? data(d.data_emissao) : "";
 }
 
-// --- Lista
+// --- Meus documentos
 
-function resumir(d) {
-  if (!d.tipo) return `Enviado em ${hora(d.enviado_em)}`;
-  if (TEM_VENCIMENTO.includes(d.tipo) && d.vencimento) return `${TIPOS[d.tipo]}, vence em ${data(d.vencimento)}`;
-  if (d.data_emissao) return `${TIPOS[d.tipo]} de ${data(d.data_emissao)}`;
-  return TIPOS[d.tipo];
+// Cada linha diz o que é o documento e, à direita, o valor e o que fazer com ele.
+function linha(d) {
+  const [valor, situacao] = {
+    na_fila: ["", "Na fila"],
+    processando: ["", "Lendo"],
+    falhou: ["", "Não consegui ler"],
+    revisar: [d.valor_total == null ? "" : dinheiro(d.valor_total), "Precisa conferir"],
+    lido: [d.valor_total == null ? "" : dinheiro(d.valor_total), quando(d)],
+  }[d.status];
+  // Só dá para baixar o que já foi lido, então os outros não têm caixa.
+  const caixa = estaPronto(d) && criar("label", { class: "marcar" },
+    criar("input", { type: "checkbox", value: d.id, checked: marcados.has(d.id) ? "" : null, "aria-label": `Selecionar ${d.empresa ?? d.nome}` }));
+  return criar("li", { class: d.status }, caixa || null, criar("a", { href: `#${d.id}` },
+    criar("b", {}, d.empresa ?? d.nome),
+    criar("b", { class: "direita" }, valor),
+    criar("span", {}, d.tipo ? TIPOS[d.tipo] : `Enviado em ${hora(d.enviado_em)}`),
+    criar("span", { class: "direita" }, situacao),
+  ));
 }
 
-function desenharLista(aberto) {
-  const comFoco = document.activeElement?.closest("#lista a")?.getAttribute("href");
-  $("lista").replaceChildren(
-    ...documentos.map((d) =>
-      criar("a", { href: `#${d.id}`, "aria-current": d.id === aberto ? "true" : null },
-        criar("span", { class: "nome", title: d.nome }, d.nome),
-        criar("span", { class: "valor" }, d.valor_total == null ? "" : dinheiro(d.valor_total)),
-        criar("span", { class: "resumo" }, resumir(d)),
-        etiqueta(d.status),
-      ),
-    ),
-  );
-  // Redesenhar tira o foco de quem navega pelo teclado, então ele volta para o mesmo item.
-  if (comFoco) document.querySelector(`#lista a[href="${comFoco}"]`)?.focus();
+// A data que aparece na linha: o vencimento ou, se não houver, a emissão.
+const diaDo = (d) => (TEM_VENCIMENTO.includes(d.tipo) && d.vencimento) || d.data_emissao;
+
+function filtrados() {
+  const situacao = $("situacao").value; // vazio quando é "Todos"
+  return documentos.filter((d) =>
+    (!situacao || d.status === situacao) &&
+    (!periodo.de || (diaDo(d) >= periodo.de && diaDo(d) <= periodo.ate)));
 }
 
-// --- Detalhe: cada tipo de documento mostra primeiro o que interessa nele
-
-function destaque(d) {
-  if (d.valor_total == null) return null;
-  const quando = TEM_VENCIMENTO.includes(d.tipo)
-    ? d.vencimento && `vence em ${data(d.vencimento)}`
-    : d.data_emissao && `em ${data(d.data_emissao)}`;
-  return criar("div", { class: "destaque" },
-    criar("p", { class: "numero" }, dinheiro(d.valor_total)),
-    quando ? criar("p", { class: "data" }, quando) : null,
-  );
+function desenharLista() {
+  const visiveis = filtrados();
+  const versao = JSON.stringify(visiveis);
+  $("ver-documentos").hidden = !documentos.length || location.hash === "#documentos";
+  $("ver-documentos").textContent = `Documentos (${documentos.length})`;
+  $("nada").hidden = visiveis.length > 0;
+  if (versao !== desenhado.lista) {
+    desenhado.lista = versao;
+    const foco = document.activeElement?.closest("#lista a, #lista input");
+    const comFoco = foco && (foco.matches("a") ? `#lista a[href="${foco.getAttribute("href")}"]` : `#lista input[value="${foco.value}"]`);
+    $("lista").replaceChildren(...visiveis.map(linha));
+    // Redesenhar tira o foco de quem navega pelo teclado, então ele volta para o mesmo lugar.
+    if (comFoco) document.querySelector(comFoco)?.focus();
+  }
+  desenharSelecao(visiveis.filter(estaPronto));
 }
+
+// Baixa os selecionados. Sem nenhum selecionado, baixa todos os que estão à vista.
+function desenharSelecao(prontos) {
+  const escolhidos = prontos.filter((d) => marcados.has(d.id));
+  const baixar = escolhidos.length ? escolhidos : prontos;
+  $("csv").hidden = !baixar.length;
+  $("csv").textContent = `Baixar planilha (${baixar.length})`;
+  $("csv").href = planilha(baixar.map((d) => d.id));
+  desenharTotal(baixar, escolhidos.length > 0);
+  $("marcar-todos").disabled = !prontos.length;
+  $("marcar-todos").checked = prontos.length > 0 && escolhidos.length === prontos.length;
+  $("marcar-todos").indeterminate = escolhidos.length > 0 && escolhidos.length < prontos.length;
+}
+
+// Soma os mesmos documentos que o botão baixaria. Quem não tem valor fica fora da conta.
+function desenharTotal(lista, soSelecionados) {
+  const comValor = lista.filter((d) => d.valor_total != null);
+  const conferir = comValor.filter((d) => d.status === "revisar").length;
+  $("total").hidden = !comValor.length;
+  $("total-nome").textContent = (soSelecionados
+    ? plural(comValor.length, "1 selecionado com valor", "% selecionados com valor")
+    : plural(comValor.length, "1 documento com valor", "% documentos com valor"))
+    + (conferir ? `, ${conferir} a conferir` : "");
+  $("total-valor").textContent = dinheiro(comValor.reduce((soma, d) => soma + d.valor_total, 0));
+}
+
+// --- Enviar: quem volta para cá durante a leitura precisa ver que o documento continua lá
+
+function recente(d) {
+  if (estaPendente(d)) {
+    return criar("a", { href: `#${d.id}` },
+      criar("div", {}, criar("b", {}, d.status === "processando" ? "Lendo o documento" : "Na fila"), criar("small", {}, d.nome)),
+      criar("div", { class: "barra" }));
+  }
+  const resumo = [d.empresa ?? d.nome, d.valor_total == null ? null : dinheiro(d.valor_total)].filter(Boolean).join(", ");
+  const titulo = { lido: "Pronto", revisar: "Pronto, mas precisa conferir", falhou: "Não consegui ler" }[d.status];
+  return criar("a", { href: `#${d.id}` },
+    criar("div", {}, criar("b", {}, titulo), criar("small", {}, resumo)),
+    criar("span", { class: "ver" }, "Ver"));
+}
+
+function desenharRecentes() {
+  for (const d of documentos) {
+    if (estaPendente(d)) recentes.add(d.id);
+    else if (d.id === abertoAgora()) recentes.delete(d.id); // o resultado já foi visto
+  }
+  const lista = documentos.filter((d) => recentes.has(d.id));
+  const versao = JSON.stringify(lista);
+  if (versao === desenhado.recentes) return;
+  desenhado.recentes = versao;
+  const extras = lista.length - 3;
+  $("recentes").replaceChildren(...lista.slice(0, 3).map(recente),
+    ...(extras > 0 ? [criar("a", { href: "#documentos" }, plural(extras, "Mais 1 documento", "Mais % documentos"), criar("span", { class: "ver" }, "Ver todos"))] : []));
+}
+
+// --- Um documento
 
 function campos(d) {
   const temDesconto = d.desconto > 0;
   const linhas = [
-    ["Tipo", TIPOS[d.tipo]],
-    ["Empresa", d.empresa],
-    ["Mês de referência", d.mes_referencia],
-    ["Emissão", d.data_emissao && data(d.data_emissao)],
+    ["Valor", d.valor_total != null && dinheiro(d.valor_total), "valor"],
     ["Vencimento", d.vencimento && data(d.vencimento)],
+    ["Emissão", d.data_emissao && data(d.data_emissao)],
+    ["Mês de referência", d.mes_referencia],
     ["Antes do desconto", temDesconto && d.valor_bruto != null && dinheiro(d.valor_bruto)],
     ["Desconto", temDesconto && dinheiro(d.desconto)],
   ].filter(([, valor]) => valor);
-  return criar("dl", {}, ...linhas.flatMap(([nome, valor]) => [criar("dt", {}, nome), criar("dd", {}, valor)]));
+  if (!linhas.length) return null;
+  return criar("dl", {}, ...linhas.map(([nome, valor, classe]) =>
+    criar("div", {}, criar("dt", {}, nome), criar("dd", { class: classe }, valor))));
 }
 
 function texto(d) {
   if (!d.texto) return null;
-  const copiar = criar("button", { class: "botao", type: "button", onclick: async () => {
+  const copiar = criar("button", { class: "discreto copiar", type: "button", onclick: async () => {
     await navigator.clipboard.writeText(d.texto);
     copiar.textContent = "Copiado";
-    setTimeout(() => (copiar.textContent = "Copiar texto"), 2000);
-  } }, "Copiar texto");
-  const conteudo = [criar("pre", { tabindex: "0", "aria-label": "Texto lido" }, d.texto), copiar];
+    setTimeout(() => (copiar.textContent = "Copiar"), 2000);
+  } }, "Copiar");
+  const conteudo = [copiar, criar("pre", { tabindex: "0", "aria-label": "Texto lido" }, d.texto)];
   // Em "outro" não há campos que resumam o documento, então o texto é o resultado.
-  if (d.tipo === "outro" || !d.tipo) {
-    return criar("section", { class: "texto" }, criar("h3", {}, "Texto lido"), ...conteudo);
-  }
+  if (d.tipo === "outro" || !d.tipo) return criar("section", { class: "texto" }, criar("h2", {}, "Texto lido"), ...conteudo);
   return criar("details", { class: "texto" }, criar("summary", {}, "Ver texto lido"), ...conteudo);
 }
 
-function andamento(d) {
-  if (d.status === "processando") return criar("p", {}, "Lendo o documento. Costuma levar alguns segundos.");
-  if (d.status !== "na_fila") return null;
+function lendo(d) {
   const naFrente = documentos.filter((o) => estaPendente(o) && o.id < d.id).length;
-  return criar("p", {}, naFrente
-    ? plural(naFrente, "Há 1 documento na frente deste.", "Há % documentos na frente deste.")
-    : "É o próximo da fila.");
+  const espera = d.status === "na_fila" && naFrente > 0;
+  return criar("section", { class: `ficha ${espera ? "espera" : "lendo"}` },
+    criar("div", {},
+      criar("h1", {}, espera ? "Na fila" : "Lendo o documento"),
+      criar("p", {}, d.nome),
+    ),
+    // Os campos já ficam no lugar em que os valores vão aparecer.
+    criar("dl", { "aria-hidden": "true" }, ...[["Valor", "valor"], ["Vencimento"], ["Emissão"]].map(([nome, classe]) =>
+      criar("div", {}, criar("dt", {}, nome), criar("dd", { class: classe }, criar("i", { class: "vazio" }))))),
+    criar("p", {}, espera
+      ? plural(naFrente, "Há 1 documento na frente. O resultado aparece aqui.", "Há % documentos na frente. O resultado aparece aqui.")
+      : "Leva alguns segundos. O resultado aparece aqui."),
+    criar("div", { class: "acoes" }, criar("a", { class: "botao", href: "#" }, "Enviar outro")),
+  );
 }
 
 function motivos(d) {
   if (!d.motivos.length || estaPendente(d)) return null;
-  const titulo = d.status === "falhou" ? "Não consegui ler este documento" : "Confira com o original antes de usar";
-  return criar("section", { class: `motivos ${d.status}` },
-    criar("strong", {}, titulo),
+  return criar("section", { class: "motivos" },
+    criar("strong", {}, d.status === "falhou" ? "Não consegui ler este documento" : "Confira com o original antes de usar"),
     criar("ul", {}, ...d.motivos.map((motivo) => criar("li", {}, motivo))),
   );
 }
 
 function original(d) {
   const endereco = `/api/documentos/${d.id}/arquivo`;
-  return criar("div", { class: "original" }, d.nome.toLowerCase().endsWith(".pdf")
-    ? criar("iframe", { src: `${endereco}#navpanes=0&view=FitH`, title: `Arquivo original: ${d.nome}` })
+  return criar("div", { class: `original ${d.paginas > 1 ? "paginas" : ""}`, "data-id": d.id, style: d.proporcao ? `--proporcao: ${d.proporcao}` : null }, d.nome.toLowerCase().endsWith(".pdf")
+    ? criar("iframe", { src: `${endereco}#toolbar=0&navpanes=0&view=FitH`, title: `Arquivo original: ${d.nome}` })
     : criar("a", { href: endereco, target: "_blank", title: "Abrir em tamanho real" },
         criar("img", { src: endereco, alt: `Arquivo original: ${d.nome}` })));
 }
 
 function ficha(d) {
-  return criar("section", { class: "ficha" },
-    criar("a", { class: "voltar", href: "#" }, "Voltar para a lista"),
-    criar("div", { class: "titulo" }, criar("h2", {}, d.nome), etiqueta(d.status)),
-    andamento(d),
+  return criar("section", { class: `ficha ${d.status}` },
+    criar("div", {},
+      criar("h1", {}, d.empresa ?? d.nome),
+      d.tipo ? criar("p", {}, TIPOS[d.tipo]) : null,
+      d.paginas > 1 ? criar("p", {}, criar("a", { href: `/api/documentos/${d.id}/arquivo`, target: "_blank" }, `Abrir as ${d.paginas} páginas`)) : null,
+    ),
     motivos(d),
-    d.tipo ? destaque(d) : null,
     d.tipo ? campos(d) : null,
     texto(d),
     criar("div", { class: "acoes" },
-      criar("span", {}, `Enviado em ${hora(d.enviado_em)}`),
-      criar("button", { class: "botao", type: "button", onclick: () => confirmarExclusao(d), disabled: d.status === "processando" ? "" : null }, "Excluir"),
+      criar("a", { class: "botao principal", href: "#" }, "Enviar outro"),
+      estaPronto(d) ? criar("a", { class: "botao", href: planilha([d.id]), download: "" }, "Baixar planilha") : null,
+      criar("button", { class: "discreto", type: "button", onclick: () => confirmarExclusao(d) }, "Excluir"),
     ),
   );
 }
 
-async function desenharDetalhe(id) {
+async function desenharDocumento(id) {
   const naLista = documentos.find((d) => d.id === id);
-  document.body.classList.toggle("aberto", Boolean(naLista));
   // Na fila, o texto depende também de quantos estão na frente.
-  const versao = naLista ? JSON.stringify([naLista, naLista.status === "na_fila" && documentos.filter(estaPendente).length]) : "";
-  if (versao === mostrado) return;
-  const mesmoDocumento = $("detalhe").dataset.id === String(id);
-  mostrado = versao;
-  if (!naLista) {
-    $("detalhe").replaceChildren();
-    delete $("detalhe").dataset.id;
-    return;
-  }
-  const d = await pedir(`/api/documentos/${id}`);
+  const versao = JSON.stringify([naLista, naLista && estaPendente(naLista) && documentos.filter(estaPendente).length]);
+  if (versao === desenhado.documento) return;
+  const d = naLista && (await pedir(`/api/documentos/${id}`));
   if (abertoAgora() !== id) return; // a pessoa já abriu outro enquanto este carregava
-  // O original fica no lugar quando só o status muda, para o PDF não recarregar.
-  if (mesmoDocumento) $("detalhe").firstElementChild.replaceWith(ficha(d));
-  else $("detalhe").replaceChildren(ficha(d), original(d));
-  $("detalhe").dataset.id = id;
+  desenhado.documento = versao;
+  if (!d) $("documento").replaceChildren(criar("section", { class: "sumiu" }, criar("h1", {}, "Este documento não existe mais")));
+  else {
+    const lado = estaPendente(d) ? lendo(d) : ficha(d);
+    // Quando a leitura termina, só os dados mudam: o original já está na tela.
+    const mesmo = $("documento").querySelector(`.original[data-id="${id}"]`);
+    if (mesmo) mesmo.previousElementSibling.replaceWith(lado);
+    else $("documento").replaceChildren(lado, original(d));
+  }
 }
 
 // --- Conversa com a API
@@ -187,21 +260,27 @@ async function pedir(endereco, opcoes) {
 
 const abertoAgora = () => Number(location.hash.slice(1)) || null;
 
+// Três páginas: enviar (sem nada no endereço), #documentos e #12, o documento 12.
+function mostrarPagina() {
+  const pagina = abertoAgora() ? "documento" : location.hash === "#documentos" ? "documentos" : "enviar";
+  for (const nome of ["enviar", "documento", "documentos"]) $(nome).hidden = nome !== pagina;
+  // Na lista, o botão "Documentos" não levaria a lugar nenhum: o lugar dele é do próximo passo.
+  $("enviar-outro").hidden = pagina !== "documentos";
+  $("ver-documentos").hidden = pagina === "documentos" || !documentos.length;
+}
+
 async function atualizar() {
+  mostrarPagina();
   documentos = await pedir("/api/documentos");
-  const aberto = abertoAgora();
-  $("vazio").hidden = documentos.length > 0;
-  $("lista").hidden = documentos.length === 0;
-  $("csv").hidden = !documentos.some((d) => d.status === "lido" || d.status === "revisar");
-  desenharLista(aberto);
+  desenharLista();
+  desenharRecentes();
   avisarSeParado();
-  await desenharDetalhe(aberto);
+  if (abertoAgora()) await desenharDocumento(abertoAgora());
 }
 
 // O worker é outro programa. Se ele estiver fechado, a fila não anda e ninguém fica sabendo.
 function avisarSeParado() {
-  const andando = !documentos.some((d) => d.status === "na_fila") || documentos.some((d) => d.status === "processando");
-  paradoDesde = andando ? null : (paradoDesde ?? Date.now());
+  paradoDesde = !contar("na_fila") || contar("processando") ? null : (paradoDesde ?? Date.now());
   const parado = paradoDesde && Date.now() - paradoDesde > 60_000;
   const aviso = $("avisos").querySelector(".parado");
   if (parado && !aviso) $("avisos").prepend(criar("p", { class: "parado" }, "A fila está parada. Confira se o worker e o Ollama estão abertos."));
@@ -214,17 +293,18 @@ function avisar(mensagem) {
 }
 
 async function enviar(arquivos) {
+  const enviados = [];
   for (const arquivo of arquivos) {
     const corpo = new FormData();
     corpo.append("arquivo", arquivo);
     try {
-      const novo = await pedir("/api/documentos", { method: "POST", body: corpo });
-      if (arquivos.length === 1) location.hash = novo.id;
+      enviados.push(await pedir("/api/documentos", { method: "POST", body: corpo }));
     } catch (erro) {
       avisar(`${arquivo.name}: ${erro instanceof ErroDaApi ? erro.message : "não consegui enviar"}`);
     }
-    await atualizar().catch(() => {});
   }
+  // Um só: vai direto para o resultado dele. Vários: vai para a lista.
+  if (enviados.length) location.hash = enviados.length === 1 ? enviados[0].id : "documentos";
 }
 
 // Cada abertura troca a ação do botão, então só o documento mostrado na janela pode ser excluído.
@@ -237,7 +317,7 @@ function confirmarExclusao(d) {
 async function excluir(d) {
   try {
     await pedir(`/api/documentos/${d.id}`, { method: "DELETE" });
-    location.hash = "";
+    location.hash = "documentos";
   } catch (erro) {
     avisar(`${d.nome}: ${erro instanceof ErroDaApi ? erro.message : "não consegui excluir"}`);
   }
@@ -252,28 +332,74 @@ $("arquivos").addEventListener("change", async (evento) => {
   await enviar(arquivos);
 });
 
+$("situacao").addEventListener("change", desenharLista);
+$("lista").addEventListener("change", (evento) => {
+  const id = Number(evento.target.value);
+  if (evento.target.checked) marcados.add(id);
+  else marcados.delete(id);
+  desenharLista();
+});
+$("marcar-todos").addEventListener("change", (evento) => {
+  for (const caixa of document.querySelectorAll("#lista input")) {
+    caixa.checked = evento.target.checked;
+    if (caixa.checked) marcados.add(Number(caixa.value));
+    else marcados.delete(Number(caixa.value));
+  }
+  desenharLista();
+});
+iniciarCalendario(() => new Set(documentos.map(diaDo).filter(Boolean)), () => desenharLista());
+
+// Um print ou uma foto copiada entra direto, sem precisar salvar antes.
+addEventListener("paste", (evento) => {
+  const arquivos = [...evento.clipboardData.files];
+  if (arquivos.length) enviar(arquivos.map((a) => (a.name === "image.png" ? new File([a], "imagem colada.png", { type: a.type }) : a)));
+});
+
+// Sem escolha guardada, vale o modo do sistema.
+const sistemaEscuro = matchMedia("(prefers-color-scheme: dark)");
+function desenharModo() {
+  const { modo } = document.documentElement.dataset;
+  const escuro = modo ? modo === "escuro" : sistemaEscuro.matches;
+  $("modo").classList.toggle("escuro", escuro);
+  $("modo").setAttribute("aria-label", escuro ? "Usar modo claro" : "Usar modo escuro");
+  document.dispatchEvent(new Event("modo")); // o filtro de tubo depende dele
+  return escuro;
+}
+$("modo").addEventListener("click", () => {
+  const novo = desenharModo() ? "claro" : "escuro";
+  document.documentElement.dataset.modo = novo;
+  localStorage.setItem("modo", novo);
+  desenharModo();
+});
+sistemaEscuro.addEventListener("change", desenharModo);
+desenharModo();
+
+// Dá para soltar em qualquer lugar da janela, não só no bloco de envio.
 const temArquivo = (evento) => evento.dataTransfer?.types.includes("Files");
+const arrastando = (sim) => document.body.classList.toggle("arrastando", sim);
 addEventListener("dragover", (evento) => {
   if (!temArquivo(evento)) return;
   evento.preventDefault();
-  $("soltar").hidden = false;
+  arrastando(true);
 });
 addEventListener("dragleave", (evento) => {
-  if (!evento.relatedTarget) $("soltar").hidden = true;
+  if (!evento.relatedTarget) arrastando(false);
 });
 addEventListener("drop", (evento) => {
   if (!temArquivo(evento)) return;
   evento.preventDefault();
-  $("soltar").hidden = true;
+  arrastando(false);
   enviar([...evento.dataTransfer.files]);
 });
 
 addEventListener("hashchange", async () => {
+  desenhado.documento = "";
+  $("documento").replaceChildren();
+  mostrarPagina();
+  scrollTo(0, 0);
+  document.body.scrollTo(0, 0); // com o filtro de tubo, quem rola é o body
   await atualizar().catch(() => {});
-  if (abertoAgora()) {
-    $("detalhe").focus({ preventScroll: true });
-    scrollTo(0, 0);
-  }
+  document.querySelector("main:not([hidden])").focus({ preventScroll: true });
 });
 
 // Pergunta à API de tempos em tempos: mais rápido quando há algo sendo lido.

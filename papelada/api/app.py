@@ -4,9 +4,11 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Lock
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Response, UploadFile
+import pypdfium2
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -44,6 +46,9 @@ class Resumo(BaseModel):
 
 class Documento(Resumo):
     texto: str | None
+    # Só dos PDFs. A proporção é a largura dividida pela altura da primeira página.
+    proporcao: float | None
+    paginas: int | None
 
 
 def pasta_de_dados() -> Path:
@@ -75,6 +80,24 @@ def para_json(documento: sqlite3.Row) -> dict:
     return {**documento, "motivos": json.loads(documento["motivos"])}
 
 
+# O leitor de PDF não aceita duas threads ao mesmo tempo, e a API atende cada requisição em uma.
+_um_pdf_por_vez = Lock()
+
+
+def medir_pdf(caminho: Path) -> dict:
+    """O que a tela precisa para mostrar o PDF sem sobra em volta."""
+    nada = {"proporcao": None, "paginas": None}  # a tela usa a proporção de uma A4
+    if caminho.suffix != ".pdf":
+        return nada
+    with _um_pdf_por_vez:
+        try:
+            with pypdfium2.PdfDocument(caminho) as pdf:
+                largura, altura = pdf.get_page_size(0)
+                return {"proporcao": round(largura / altura, 4), "paginas": len(pdf)}
+        except (pypdfium2.PdfiumError, OSError, ZeroDivisionError):
+            return nada
+
+
 @app.post("/api/documentos", status_code=201)
 def enviar(arquivo: UploadFile, banco: Banco, pasta: Pasta) -> Resumo:
     if arquivo.size > TAMANHO_MAXIMO:
@@ -92,18 +115,22 @@ def listar(banco: Banco) -> list[Resumo]:
 
 
 @app.get("/api/documentos.csv")
-def exportar(banco: Banco) -> Response:
-    prontos = banco.execute("SELECT * FROM documentos WHERE status IN ('lido', 'revisar') ORDER BY id")
+def exportar(banco: Banco, id_: Annotated[list[int] | None, Query(alias="id")] = None) -> Response:
+    """Todos os que já foram lidos ou, com ?id=3&id=7, só os pedidos."""
+    prontos = banco.execute("SELECT * FROM documentos WHERE status IN ('lido', 'revisar') ORDER BY id").fetchall()
+    if id_ is not None:
+        prontos = [d for d in prontos if d["id"] in set(id_)]
     return Response(
-        gerar_csv(prontos.fetchall()),
+        gerar_csv(prontos),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="papelada.csv"'},
     )
 
 
 @app.get("/api/documentos/{id_}")
-def detalhar(id_: int, banco: Banco) -> Documento:
-    return para_json(buscar(banco, id_))
+def detalhar(id_: int, banco: Banco, pasta: Pasta) -> Documento:
+    documento = buscar(banco, id_)
+    return {**para_json(documento), **medir_pdf(pasta / "arquivos" / documento["arquivo"])}
 
 
 @app.get("/api/documentos/{id_}/arquivo")
@@ -125,5 +152,17 @@ def excluir(id_: int, banco: Banco, pasta: Pasta) -> None:
         raise HTTPException(404, "Documento não encontrado")
 
 
+class Tela(StaticFiles):
+    """Sem este cabeçalho, o navegador pode continuar com a tela antiga depois de uma atualização.
+
+    "no-cache" não impede de guardar: só obriga a perguntar se mudou antes de usar.
+    """
+
+    def file_response(self, *args, **kwargs) -> Response:
+        resposta = super().file_response(*args, **kwargs)
+        resposta.headers["Cache-Control"] = "no-cache"
+        return resposta
+
+
 # Fica por último: a tela responde por tudo que não é uma rota da API.
-app.mount("/", StaticFiles(directory=Path(__file__).parents[1] / "tela", html=True))
+app.mount("/", Tela(directory=Path(__file__).parents[1] / "tela", html=True))

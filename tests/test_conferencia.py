@@ -44,6 +44,16 @@ def test_boleto_com_valor_calculado_pelo_modelo():
     assert conferir(boleto, texto) == ["valor total (205,49) não aparece no texto"]
 
 
+def test_boleto_com_total_trocado_pelo_valor_antes_do_desconto():
+    texto = "Valor do documento 4.187,08\nDescontos 460,58\nValor cobrado 3.726,50"
+    boleto = campos(tipo="boleto", vencimento="04/08/2026", valor_bruto=4187.08, desconto=460.58, valor_total=3726.50)
+    assert conferir(boleto, texto) == []
+    trocado = {**boleto, "valor_bruto": 3726.50, "valor_total": 4187.08}
+    assert conferir(trocado, texto) == [
+        "total (4.187,08) maior que o valor antes do desconto (3.726,50), podem estar trocados"
+    ]
+
+
 def test_campos_obrigatorios_dependem_do_tipo():
     vazio = dict.fromkeys(campos(), None)
     assert conferir({**vazio, "tipo": "outro"}, "") == []

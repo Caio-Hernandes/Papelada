@@ -36,8 +36,12 @@ def conferir(campos: dict, texto: str) -> list[str]:
         if campos[campo] and centavos(campos[campo]) not in no_texto:
             motivos.append(f"{NOMES[campo]} ({reais(campos[campo])}) não aparece no texto")
 
-    if campos["tipo"] == "cupom_fiscal" and campos["valor_total"] is not None:
-        motivos += _conferir_desconto(campos["valor_bruto"], campos["desconto"] or 0, campos["valor_total"])
+    bruto, desconto, total = campos["valor_bruto"], campos["desconto"] or 0, campos["valor_total"]
+    if campos["tipo"] == "cupom_fiscal" and total is not None:
+        motivos += _conferir_desconto(bruto, desconto, total)
+    elif desconto and bruto is not None and total is not None and total > bruto:
+        # Conta e boleto podem ter juros e multa, então a soma exata não é cobrada deles.
+        motivos.append(f"total ({reais(total)}) maior que o valor antes do desconto ({reais(bruto)}), podem estar trocados")
     return motivos
 
 
