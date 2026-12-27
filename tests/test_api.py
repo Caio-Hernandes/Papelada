@@ -1,5 +1,7 @@
 import io
 
+import cv2
+import numpy as np
 import pypdfium2
 import pytest
 from fastapi.testclient import TestClient
@@ -92,9 +94,23 @@ def test_detalhe_mede_o_pdf(cliente, largura, altura, proporcao):
     assert (documento["proporcao"], documento["paginas"]) == (proporcao, 2)
 
 
-def test_pdf_que_nao_abre_fica_sem_medidas(cliente):
+def test_cada_pagina_do_pdf_vira_uma_imagem(cliente):
+    arquivo = io.BytesIO()
+    with pypdfium2.PdfDocument.new() as pdf:
+        pdf.new_page(595, 842).close()
+        pdf.new_page(842, 595).close()
+        pdf.save(arquivo)
+    endereco = f"/api/documentos/{enviar(cliente, conteudo=arquivo.getvalue()).json()['id']}/paginas"
+    resposta = cliente.get(f"{endereco}/2")
+    altura, largura = cv2.imdecode(np.frombuffer(resposta.content, np.uint8), cv2.IMREAD_COLOR).shape[:2]
+    assert (resposta.headers["content-type"], largura > altura) == ("image/jpeg", True)
+    assert [cliente.get(f"{endereco}/{n}").status_code for n in (0, 1, 3)] == [404, 200, 404]
+
+
+def test_pdf_que_nao_abre_fica_sem_medidas_e_sem_imagem(cliente):
     id_ = enviar(cliente).json()["id"]
     assert cliente.get(f"/api/documentos/{id_}").json()["proporcao"] is None
+    assert cliente.get(f"/api/documentos/{id_}/paginas/1").status_code == 404
 
 
 def test_excluir_apaga_o_registro_e_o_arquivo(cliente, pasta):
@@ -122,7 +138,7 @@ def test_marcar_como_conferido_e_desfazer(cliente, banco):
     fila.concluir(banco, id_, Resultado("texto", CAMPOS, [Motivo("empresa não aparece no texto", ["empresa"])]))
     marcado = cliente.put(endereco).json()
     assert (marcado["status"], marcado["motivos"][0]["campos"]) == ("lido", ["empresa"])
-    assert ";conferido;" in cliente.get("/api/documentos.csv").text
+    assert ";conferido;não;" in cliente.get("/api/documentos.csv").text
     assert cliente.delete(endereco).json()["status"] == "revisar"
 
 
@@ -142,10 +158,23 @@ def test_corrigir_vai_para_a_planilha_e_desfazer_devolve_o_que_o_modelo_leu(clie
     assert {campo: corrigido[campo] for campo in CORRECAO} == CORRECAO
     assert (corrigido["status"], corrigido["corrigido"]) == ("lido", True)
     planilha = cliente.get("/api/documentos.csv").text
-    assert "06/03/2026;;;216,31;corrigido;valor errado" in planilha
+    assert "06/03/2026;;;216,31;conferido;sim;valor errado" in planilha
 
     cliente.delete(f"/api/documentos/{id_}/conferido")
     assert cliente.get(f"/api/documentos/{id_}").json() == antes
+
+
+def test_salvar_sem_mudar_nada_conta_como_conferido_e_nao_como_alterado(cliente, banco):
+    id_ = enviar(cliente).json()["id"]
+    fila.concluir(banco, id_, Resultado("texto", CAMPOS, [Motivo("um motivo")]))
+    lido = cliente.get(f"/api/documentos/{id_}").json()
+    iguais = {campo: lido[campo] for campo in CORRECAO}
+
+    # Direto, e depois de mudar e voltar ao que o modelo leu.
+    for campos in (iguais, CORRECAO, iguais):
+        salvo = cliente.put(f"/api/documentos/{id_}/campos", json=campos).json()
+        assert (salvo["status"], salvo["corrigido"]) == ("lido", campos != iguais)
+    assert ";conferido;não;um motivo" in cliente.get("/api/documentos.csv").text
 
 
 def test_nao_corrige_antes_de_ler(cliente):
@@ -193,7 +222,7 @@ def test_csv_so_com_os_prontos_e_sem_formula(cliente, banco):
     enviar(cliente, "ainda na fila.pdf")
     fila.concluir(banco, id_, Resultado("texto", CAMPOS))
     linhas = cliente.get("/api/documentos.csv").content.decode("utf-8-sig").splitlines()
-    assert linhas[1:] == ["\"conta;1.pdf\";boleto;'=PERIGO();;;05/03/2026;;;1223,11;lido;;"]
+    assert linhas[1:] == ["\"conta;1.pdf\";boleto;'=PERIGO();;;05/03/2026;;;1223,11;lido;não;;"]
 
 
 def test_csv_so_dos_pedidos_e_com_o_texto_de_outro(cliente, banco):
@@ -203,7 +232,7 @@ def test_csv_so_dos_pedidos_e_com_o_texto_de_outro(cliente, banco):
         fila.concluir(banco, id_, Resultado("=aviso", outro))
     resposta = cliente.get("/api/documentos.csv", params={"id": [ids[0], ids[2], 99]})
     linhas = resposta.content.decode("utf-8-sig").splitlines()
-    assert linhas[1:] == ["a.pdf;outro;;;;;;;;lido;;'=aviso", "c.pdf;outro;;;;;;;;lido;;'=aviso"]
+    assert linhas[1:] == ["a.pdf;outro;;;;;;;;lido;não;;'=aviso", "c.pdf;outro;;;;;;;;lido;não;;'=aviso"]
 
 
 def test_recusa_outro_endereco(cliente):

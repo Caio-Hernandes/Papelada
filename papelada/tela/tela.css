@@ -180,7 +180,7 @@ mark { padding: 0 .2em; background: var(--grifo); color: inherit; font-weight: 7
 .revisao .original { align-self: start; }
 @media (min-width: 52.01rem) {
   #documento.revisao { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(1.5rem, 3vw, 3rem); }
-  .revisao .original img { max-height: calc(100dvh - 3rem); }
+  .revisao .original:not(.pdf) img { max-height: calc(100dvh - 3rem); }
 }
 
 dl div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1.5rem; padding: .75rem 0; border-top: 1px solid var(--linha); }
@@ -211,18 +211,16 @@ dl .valor { font-size: 2.25rem; font-weight: 700; line-height: 1.2; letter-spaci
 
 .original { position: sticky; top: 1.5rem; }
 .original img { display: block; max-width: 100%; max-height: calc(100dvh - 8rem); margin: 0 auto; }
-/* O espaço do PDF tem a proporção da folha dele (--proporcao), para não sobrar cinza em volta, e as duas colunas
-   terminam na mesma linha. Quando o texto é o resultado, ele ocupa a altura que houver. */
-/* O leitor do navegador deixa uma beirada escura em volta da folha: ele fica um pouco maior que o espaço, e a sobra é cortada. */
-.original:has(iframe) { align-self: start; overflow: hidden; aspect-ratio: var(--proporcao, 210 / 297); }
-.original iframe { display: block; width: calc(100% + 10px); height: calc(100% + 14px); margin: -3px -5px 0; border: 0; }
-/* Com várias páginas, a barra de rolagem do leitor vem com uma faixa escura: ela também fica na sobra. */
-.original.paginas iframe { width: calc(100% + 23px); }
+/* O PDF ocupa a largura toda, na proporção da primeira página (--proporcao). Com mais páginas, elas rolam aí dentro. */
+.original.pdf { align-self: start; overflow: hidden auto; aspect-ratio: var(--proporcao, 210 / 297); }
+.original.pdf img { width: 100%; max-height: none; aspect-ratio: auto var(--proporcao, 210 / 297); }
+.original.pdf img + img { margin-top: .75rem; }
+/* As duas colunas terminam na mesma linha: o texto extraído ocupa a altura que houver. */
 @media (min-width: 52.01rem) {
-  #documento:has(iframe, section.texto) { align-items: stretch; }
-  #documento:has(iframe) .acoes { margin-top: auto; }
-  section.texto, #documento:has(iframe) details[open], #documento:has(iframe) details[open]::details-content { flex: 1; display: flex; flex-direction: column; }
-  section.texto pre, #documento:has(iframe) details pre { flex: 1 0 16rem; min-height: 16rem; max-height: none; margin-bottom: 0; }
+  #documento:has(.pdf, section.texto) { align-items: stretch; }
+  #documento:has(.pdf) .acoes { margin-top: auto; }
+  section.texto, #documento:has(.pdf) details[open], #documento:has(.pdf) details[open]::details-content { flex: 1; display: flex; flex-direction: column; }
+  section.texto pre, #documento:has(.pdf) details pre { flex: 1 0 16rem; min-height: 16rem; max-height: none; margin-bottom: 0; }
 }
 
 .sem-original { display: grid; place-items: center; min-height: 20rem; padding: 2rem; border: 2px dashed var(--linha); color: var(--apagado); text-align: center; }
@@ -236,7 +234,7 @@ dl .valor { font-size: 2.25rem; font-weight: 700; line-height: 1.2; letter-spaci
 @keyframes respirar { from { opacity: .3; } to { opacity: .9; } }
 /* No escuro, um feixe passa pelo original. No claro não: a tela é papel. */
 .lendo + .original { overflow: hidden; }
-.lendo + .original:has(img) { width: fit-content; margin-inline: auto; }
+.lendo + .original:not(.pdf, .sem-original) { width: fit-content; margin-inline: auto; }
 :root:has(#modo.escuro) .lendo + .original::after { content: ""; position: absolute; inset: 0; border-bottom: 3px solid var(--cor); background: linear-gradient(transparent 75%, color-mix(in srgb, var(--cor) 45%, transparent)); pointer-events: none; animation: varredura 2.6s ease-in-out infinite; }
 @keyframes varredura { from { transform: translateY(-100%); } to { transform: translateY(0); } }
 .barra { height: 8px; margin-top: 2rem; overflow: hidden; background: var(--linha); }
@@ -331,8 +329,10 @@ dialog menu { display: flex; justify-content: flex-end; gap: .75rem; }
   .logo { font-size: 1.125rem; }
   .edicao label { grid-template-columns: minmax(0, 1fr); }
   .logo::before { content: none; }
-  #ver-documentos, #enviar-outro { padding-inline: .625rem; }
-  #modo { width: 2.75rem; margin-left: .5rem; }
+  /* O nome e os três botões cabem em uma linha a partir de 360 pontos: a contagem de documentos sai. */
+  #ver-documentos, #enviar-outro { padding-inline: .5rem; font-size: .9375rem; }
+  #ver-documentos span { display: none; }
+  header :is(#papel, #tubo, #modo) { width: 2.75rem; margin-left: .375rem; padding: 0; }
   #lista span { font-size: 1rem; }
   /* O nome ocupa a linha inteira; o tipo e o valor ficam embaixo. */
   #lista a { grid-auto-flow: dense; column-gap: .75rem; }
@@ -344,6 +344,8 @@ dialog menu { display: flex; justify-content: flex-end; gap: .75rem; }
   #filtro .botao { flex: 1 1 auto; padding-inline: .625rem; font-size: 1rem; }
   #filtro .escolha { padding: 0; }
 }
+/* Em telas ainda menores, o nome fica em uma linha e os botões na outra. */
+@media (max-width: 22rem) { .logo { width: 100%; } }
 @media (prefers-reduced-motion: reduce) {
   .barra::after { width: 100%; animation: none; }
   .lendo .vazio { animation: none; }

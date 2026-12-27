@@ -78,7 +78,7 @@ function desenharLista() {
   const visiveis = filtrados();
   const versao = JSON.stringify(visiveis);
   $("ver-documentos").hidden = !documentos.length || location.hash === "#documentos";
-  $("ver-documentos").textContent = `Documentos (${documentos.length})`;
+  $("ver-documentos").replaceChildren("Documentos", criar("span", {}, ` (${documentos.length})`));
   $("nada").hidden = visiveis.length > 0;
   if (versao !== desenhado.lista) {
     desenhado.lista = versao;
@@ -209,10 +209,12 @@ function original(d) {
   const pdf = d.nome.toLowerCase().endsWith(".pdf");
   // Sem o número de páginas, a API não conseguiu abrir o PDF, e o navegador mostraria uma tela preta de erro.
   if (pdf && !d.paginas) return semOriginal(d);
-  const imagem = pdf ? null : criar("img", { src: endereco, alt: `Arquivo original: ${d.nome}`, onerror: () => imagem.closest(".original").replaceWith(semOriginal(d)) });
-  return criar("div", { class: `original ${d.paginas > 1 ? "paginas" : ""}`, "data-id": d.id, style: d.proporcao ? `--proporcao: ${d.proporcao}` : null }, pdf
-    ? criar("iframe", { src: `${endereco}#toolbar=0&navpanes=0&view=FitH`, title: `Arquivo original: ${d.nome}` })
-    : criar("a", { href: endereco, target: "_blank", title: "Abrir em tamanho real" }, imagem));
+  // O PDF vira uma imagem por página: cada navegador mostra PDF de um jeito, e no celular quase nenhum mostra.
+  const imagens = pdf ? Array.from({ length: d.paginas }, (_, i) => `/api/documentos/${d.id}/paginas/${i + 1}`) : [endereco];
+  const quadro = criar("div", { class: `original ${pdf ? "pdf" : ""}`, "data-id": d.id, style: d.proporcao ? `--proporcao: ${d.proporcao}` : null },
+    criar("a", { href: endereco, target: "_blank", title: pdf ? "Abrir o PDF" : "Abrir em tamanho real" }, ...imagens.map((src, i) =>
+      criar("img", { loading: i ? "lazy" : "eager", src, alt: pdf ? `Página ${i + 1} de ${d.nome}` : `Arquivo original: ${d.nome}`, onerror: () => quadro.replaceWith(semOriginal(d)) }))));
+  return quadro;
 }
 
 const semOriginal = (d) => criar("div", { class: "original sem-original", "data-id": d.id },

@@ -22,7 +22,7 @@ O documento marcado abre em uma tela de revisão, com o motivo, o texto extraíd
 
 ![Um boleto marcado para conferir é aberto, e o valor é corrigido de 205,49 para 216,31](docs/images/correcao.gif)
 
-O que o modelo tinha lido fica guardado, então a correção pode ser desfeita. Na planilha, a coluna `status` separa o que passou direto (`lido`), o que falta conferir (`revisar`), o que uma pessoa confirmou (`conferido`) e o que ela mudou (`corrigido`).
+O que o modelo tinha lido fica guardado, então a correção pode ser desfeita. Na planilha, a coluna `status` separa o que passou direto (`lido`), o que falta conferir (`revisar`) e o que uma pessoa já conferiu (`conferido`). A coluna `alterado` diz se ela mudou algum campo.
 
 ## Como funciona
 
@@ -116,6 +116,7 @@ Os testes rodam com `uv run pytest`. Aqui os documentos ficam na pasta `dados/`,
 | GET | `/api/documentos` | lista os documentos |
 | GET | `/api/documentos/{id}` | campos, motivos e texto extraído |
 | GET | `/api/documentos/{id}/arquivo` | o arquivo original |
+| GET | `/api/documentos/{id}/paginas/{numero}` | uma página do PDF, como imagem |
 | GET | `/api/documentos.csv` | exporta os que já foram lidos, ou só alguns com `?id=3&id=7` |
 | PUT | `/api/documentos/{id}/campos` | corrige os campos à mão e guarda o que o modelo tinha lido |
 | PUT, DELETE | `/api/documentos/{id}/conferido` | marca como conferido por uma pessoa; o DELETE desfaz a marca e a correção |

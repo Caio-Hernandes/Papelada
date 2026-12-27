@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
 
+import cv2
 import pypdfium2
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -120,6 +121,21 @@ def medir_pdf(caminho: Path) -> dict:
             return nada
 
 
+def desenhar_pagina(caminho: Path, numero: int) -> bytes | None:
+    """Uma página do PDF como JPG, ou None se ela não existe ou o arquivo não abre."""
+    with _um_pdf_por_vez:
+        try:
+            with pypdfium2.PdfDocument(caminho) as pdf:
+                if not 1 <= numero <= len(pdf):
+                    return None
+                pagina = pdf[numero - 1]
+                # O lado maior fica com 2000 pontos: dá para ler as letras pequenas sem a imagem pesar.
+                imagem = pagina.render(scale=2000 / max(pagina.get_size())).to_numpy()
+                return cv2.imencode(".jpg", imagem, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
+        except (pypdfium2.PdfiumError, OSError, ZeroDivisionError):
+            return None
+
+
 @app.post("/api/documentos", status_code=201)
 def enviar(arquivo: UploadFile, banco: Banco, pasta: Pasta) -> Resumo:
     if arquivo.size > TAMANHO_MAXIMO:
@@ -162,6 +178,16 @@ def abrir_arquivo(id_: int, banco: Banco, pasta: Pasta) -> FileResponse:
     return FileResponse(
         pasta / "arquivos" / documento["arquivo"], filename=documento["nome"], content_disposition_type="inline"
     )
+
+
+@app.get("/api/documentos/{id_}/paginas/{numero}", response_class=Response)
+def abrir_pagina(id_: int, numero: int, banco: Banco, pasta: Pasta) -> Response:
+    """A tela mostra o PDF como imagem: em celular, o navegador não mostra PDF dentro da página."""
+    documento = buscar(banco, id_)
+    imagem = desenhar_pagina(pasta / "arquivos" / documento["arquivo"], numero)
+    if imagem is None:
+        raise HTTPException(404, "Página não encontrada")
+    return Response(imagem, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.put("/api/documentos/{id_}/campos")

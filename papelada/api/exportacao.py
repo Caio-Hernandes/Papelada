@@ -10,7 +10,7 @@ from papelada.utils.formatos import reais
 
 CABECALHO = [
     "arquivo", "tipo", "empresa", "mes_referencia", "data_emissao", "vencimento",
-    "valor_bruto", "desconto", "valor_total", "status", "motivos", "texto",
+    "valor_bruto", "desconto", "valor_total", "status", "alterado", "motivos", "texto",
 ]
 
 
@@ -32,6 +32,7 @@ def gerar_csv(documentos: list[sqlite3.Row]) -> str:
             _dinheiro(d["desconto"]),
             _dinheiro(d["valor_total"]),
             _situacao(d, motivos),
+            "sim" if d["antes_da_correcao"] else "não",
             _texto(", ".join(motivo.texto for motivo in motivos)),
             # Em "outro" não há valores nem vencimento, então o que interessa é o texto.
             _texto(d["texto"]) if d["tipo"] == "outro" else "",
@@ -41,10 +42,8 @@ def gerar_csv(documentos: list[sqlite3.Row]) -> str:
 
 
 def _situacao(d: sqlite3.Row, motivos: list) -> str:
-    if d["antes_da_correcao"]:
-        return "corrigido"
-    # Lido e com motivos é o que uma pessoa revisou e marcou como certo.
-    return "conferido" if d["status"] == "lido" and motivos else d["status"]
+    # Uma pessoa conferiu o que ela corrigiu e o que tinha motivos mas ela marcou como certo.
+    return "conferido" if d["status"] == "lido" and (motivos or d["antes_da_correcao"]) else d["status"]
 
 
 def _texto(valor: str | None) -> str:

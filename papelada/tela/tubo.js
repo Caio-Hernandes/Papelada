@@ -3,7 +3,6 @@
 const CURVA = { x: 0.018, y: 0.028 }; // quanto as bordas entram, em relação a meia tela
 const raiz = document.documentElement;
 const botao = document.getElementById("tubo");
-const telaLarga = matchMedia("(min-width: 34.01rem)");
 let ligado = localStorage.getItem("tubo") === "sim";
 
 // De onde vem o que aparece em cada ponto da tela. No centro nada muda; nas bordas, entra.
@@ -60,7 +59,7 @@ function desenharMapa() {
 
 function desenharTubo() {
   const escuro = document.getElementById("modo").classList.contains("escuro");
-  const ativo = ligado && escuro && telaLarga.matches;
+  const ativo = ligado && escuro;
   botao.hidden = !escuro;
   botao.setAttribute("aria-pressed", String(ligado));
   if (ativo) desenharMapa();

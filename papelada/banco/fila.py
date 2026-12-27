@@ -131,11 +131,16 @@ def corrigir(banco: sqlite3.Connection, id_: int, campos: dict) -> bool:
     # Na segunda correção, o COALESCE mantém o que o modelo leu, e não o que foi digitado na primeira.
     lidos = ", ".join(f"'{campo}', {campo}" for campo in CAMPOS)
     mudancas = ", ".join(f"{campo} = :{campo}" for campo in CAMPOS)
-    return banco.execute(
+    corrigiu = banco.execute(
         f"""UPDATE documentos SET antes_da_correcao = COALESCE(antes_da_correcao, json_object({lidos})),
             {mudancas}, status = 'lido' WHERE id = :id AND status IN ('lido', 'revisar')""",
         {**campos, "id": id_},
     ).rowcount == 1
+    # Salvar sem mudar nada, ou voltar tudo ao que era, não conta como correção.
+    banco.execute(
+        f"UPDATE documentos SET antes_da_correcao = NULL WHERE id = ? AND antes_da_correcao = json_object({lidos})", (id_,)
+    )
+    return corrigiu
 
 
 def desfazer_conferido(banco: sqlite3.Connection, id_: int) -> None:
