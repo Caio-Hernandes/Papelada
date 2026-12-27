@@ -14,13 +14,13 @@ Você envia uma foto ou um PDF e recebe a empresa, as datas e o valor. Quando al
 2. O worker, em outro processo, pega um documento por vez.
 3. O [Indra OCR](https://github.com/datalab-to/indra) transforma a imagem em texto, usando só o processador. O código junta os trechos que estão na mesma altura da página, para cada rótulo ficar ao lado do seu valor.
 4. O Qwen 3.5 de 4B, no Ollama, devolve os campos em JSON.
-5. O código confere a resposta: o valor precisa estar escrito no texto, as datas precisam existir e o desconto precisa fazer sentido. Ele aponta o problema, mas nunca corrige sozinho.
+5. O código confere a resposta: empresa, datas e valores precisam estar escritos no texto, e o desconto precisa fazer sentido. Ele aponta o problema, mas não corrige. Só há duas exceções: completa o mês de referência que o modelo deixou em branco, e troca "cupom" por "conta" quando o papel tem vencimento.
 
 A fila existe porque cada documento leva alguns segundos e a placa de vídeo só dá conta de um por vez. Ela fica no próprio SQLite porque há um único worker, e um serviço como o RabbitMQ seria mais uma peça para instalar sem ganho.
 
 ## Medição
 
-40 fotos que não foram usadas no desenvolvimento: 18 boletos, 18 recibos e 4 cupons. São documentos fictícios, impressos e fotografados, de uma [base pública](https://github.com/AndreCA1/dataset_sintetico_documentos_fiscais_brasileiros). Um campo só conta como certo se for igual ao impresso, sem considerar acentos, espaços e maiúsculas.
+40 fotos que ficaram fora do desenvolvimento até a primeira medição: 18 boletos, 18 recibos e 4 cupons. São documentos fictícios, impressos e fotografados, de uma [base pública](https://github.com/AndreCA1/dataset_sintetico_documentos_fiscais_brasileiros). Um campo só conta como certo se for igual ao impresso, sem considerar acentos, espaços e maiúsculas.
 
 | Campo | Acertos |
 |---|---|
@@ -29,16 +29,23 @@ A fila existe porque cada documento leva alguns segundos e a placa de vídeo só
 | Vencimento | 40 de 40 |
 | Empresa | 20 de 22 |
 | Valor total | 35 de 40 |
-| Mês de referência | 21 de 40 |
-| **Total** | **196 de 222 (88%)** |
+| Mês de referência | 39 de 40 |
+| **Total** | **214 de 222 (96%)** |
 
-Dos 5 valores errados, 4 foram marcados para conferir e 1 passou como certo. Na primeira medição eram 3 e 2: em dois boletos, o modelo trocou o total pelo valor antes do desconto. Criei uma conferência para essa troca, e ela pegou um deles. No outro, o modelo também não informou o desconto, e a regra depende dele. Como a conferência nasceu de um erro visto nestas mesmas fotos, este resultado não prova que ela funciona em outras.
+**Os 5 valores errados foram marcados para conferir.** Ao todo, 6 documentos foram marcados, e todos tinham mesmo um erro. Dos 34 que passaram como certos, 2 têm diferença em um campo: uma letra no nome da empresa ("Jardin") e o mês de um recibo, que a base não considera.
 
-Cada documento levou 8,0 s (mediana) e no máximo 9,9 s, em uma GTX 1660 Super com Windows 10. O worker espera a placa esfriar até 56 °C antes de cada documento, e essa espera não entra no tempo. O pico foi de 65 °C.
+A primeira medição deu 198 de 222 (89%), com 2 valores errados passando como certos. Os erros levaram a três mudanças:
+- **Mês de referência:** o modelo deixava em branco quase todo boleto, mesmo com "ref. 10/2024" no texto. Quando isso acontece, o código procura o mês.
+- **Campo que não está no papel:** empresa, datas, mês e valores precisam aparecer no texto lido. Se não aparecem, o documento é marcado para conferir.
+- **Total maior que o valor antes do desconto:** também é marcado, porque o modelo às vezes troca os dois. Um boleto com juros pode ser marcado mesmo estando certo.
+
+Como as três nasceram de erros vistos nestas fotos, o resultado é otimista: em documentos novos, a nota pode ser menor.
+
+Cada documento levou 8,1 s (mediana) e no máximo 14,0 s, em uma GTX 1660 Super com Windows 10. A medição espera a placa esfriar até 56 °C antes de cada documento, e essa espera não entra no tempo. No uso normal não há espera. O pico foi de 65 °C.
 
 **Limites:**
-- O resultado varia um pouco: a primeira medição deu 198 de 222. A diferença veio de um só boleto, em que o modelo respondeu dois campos de outro jeito.
-- O mês de referência falhou nos 18 boletos.
+- O modelo nem sempre repete a resposta: em um boleto, a empresa saiu certa na primeira medição e errada nas seguintes.
+- Quando o modelo não acha o mês, o código só reconhece "ref." ou "referência" seguido de MM/AAAA.
 - Os recibos ficaram fora da conta de "empresa", porque quem os emite costuma ser uma pessoa.
 - Contas de água, luz e telefone funcionam, mas não foram medidas: a base não tem fotos delas.
 - São só 4 cupons, pouco para concluir algo sobre eles.
@@ -78,6 +85,8 @@ Os documentos e o banco ficam na pasta `dados/`, fora do git. Não há login: a 
 | GET | `/api/documentos/{id}` | campos, motivos e texto lido |
 | GET | `/api/documentos/{id}/arquivo` | o arquivo original |
 | GET | `/api/documentos.csv` | exporta os que já foram lidos, ou só alguns com `?id=3&id=7` |
+| PUT | `/api/documentos/{id}/campos` | corrige os campos à mão e guarda o que o modelo tinha lido |
+| PUT, DELETE | `/api/documentos/{id}/conferido` | marca como conferido por uma pessoa; o DELETE desfaz a marca e a correção |
 | DELETE | `/api/documentos/{id}` | apaga o registro e o arquivo |
 
 A documentação interativa fica em http://localhost:8000/docs.

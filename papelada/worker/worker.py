@@ -9,7 +9,6 @@ from papelada.banco.conexao import conectar
 from papelada.processamento.extracao import ModeloIndisponivel
 from papelada.processamento.leitura import ArquivoInvalido
 from papelada.processamento.processamento import processar
-from papelada.worker.gpu import esperar_esfriar
 
 
 # Arquivo vazio criado na pasta de dados. Enquanto um worker está ligado, ele fica trancado.
@@ -30,7 +29,6 @@ def trabalhar(pasta: Path) -> None:
             if banco.execute("SELECT 1 FROM documentos WHERE status = 'na_fila' LIMIT 1").fetchone() is None:
                 time.sleep(1)
                 continue
-            esperar_esfriar()
             if not processar_proximo(banco, pasta):
                 time.sleep(10)
     except KeyboardInterrupt:

@@ -1,6 +1,7 @@
 """Pergunta ao modelo local (Ollama) quais são os campos do documento."""
 
 import json
+import re
 import urllib.error
 import urllib.request
 
@@ -91,3 +92,10 @@ def extrair_campos(texto: str) -> dict:
     if corpo["done_reason"] == "length":
         raise TextoLongo
     return json.loads(corpo["message"]["content"])
+
+
+def achar_mes_de_referencia(texto: str) -> str | None:
+    """Procura "ref. 05/2026" ou "mês de referência: 05/2026", que o modelo costuma deixar passar."""
+    achados = set(re.findall(r"\bref(?:er[eê]ncia)?\b[.:\s]*((?:0[1-9]|1[0-2])/20\d\d)(?!\d)", texto, re.IGNORECASE))
+    # Com dois meses diferentes não há como saber qual vale, então fica em branco.
+    return achados.pop() if len(achados) == 1 else None

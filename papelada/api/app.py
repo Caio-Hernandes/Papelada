@@ -1,22 +1,23 @@
 """A API: recebe documentos e mostra o que o worker já leu. Nunca chama o modelo."""
 
-import json
 import sqlite3
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from threading import Lock
-from typing import Annotated
+from typing import Annotated, Literal
 
 import pypdfium2
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from papelada.api.exportacao import gerar_csv
 from papelada.banco import fila
 from papelada.banco.conexao import DADOS, conectar
+from papelada.processamento.conferencia import Motivo
 
 TAMANHO_MAXIMO = 20 * 1024 * 1024
 
@@ -31,7 +32,7 @@ class Resumo(BaseModel):
     id: int
     nome: str
     status: str
-    motivos: list[str]
+    motivos: list[Motivo]
     tipo: str | None
     empresa: str | None
     mes_referencia: str | None
@@ -42,6 +43,7 @@ class Resumo(BaseModel):
     valor_total: int | None
     enviado_em: str
     processado_em: str | None
+    corrigido: bool  # uma pessoa mudou algum campo
 
 
 class Documento(Resumo):
@@ -49,6 +51,22 @@ class Documento(Resumo):
     # Só dos PDFs. A proporção é a largura dividida pela altura da primeira página.
     proporcao: float | None
     paginas: int | None
+
+
+Centavos = Annotated[int, Field(ge=0, le=100_000_000_00)]
+
+
+class Correcao(BaseModel):
+    """Todos os campos, como devem ficar. O que vier nulo fica vazio."""
+
+    tipo: Literal["conta_de_consumo", "boleto", "cupom_fiscal", "recibo", "outro"]
+    empresa: Annotated[str, Field(min_length=1, max_length=200)] | None
+    mes_referencia: Annotated[str, Field(pattern=r"^(0[1-9]|1[0-2])/\d{4}$")] | None
+    data_emissao: date | None
+    vencimento: date | None
+    valor_bruto: Centavos | None
+    desconto: Centavos | None
+    valor_total: Centavos | None
 
 
 def pasta_de_dados() -> Path:
@@ -77,7 +95,11 @@ def buscar(banco: sqlite3.Connection, id_: int) -> sqlite3.Row:
 
 
 def para_json(documento: sqlite3.Row) -> dict:
-    return {**documento, "motivos": json.loads(documento["motivos"])}
+    return {
+        **documento,
+        "motivos": fila.ler_motivos(documento["motivos"]),
+        "corrigido": documento["antes_da_correcao"] is not None,
+    }
 
 
 # O leitor de PDF não aceita duas threads ao mesmo tempo, e a API atende cada requisição em uma.
@@ -140,6 +162,26 @@ def abrir_arquivo(id_: int, banco: Banco, pasta: Pasta) -> FileResponse:
     return FileResponse(
         pasta / "arquivos" / documento["arquivo"], filename=documento["nome"], content_disposition_type="inline"
     )
+
+
+@app.put("/api/documentos/{id_}/campos")
+def corrigir(id_: int, correcao: Correcao, banco: Banco) -> Resumo:
+    buscar(banco, id_)
+    if not fila.corrigir(banco, id_, correcao.model_dump(mode="json")):
+        raise HTTPException(409, "Só dá para corrigir um documento que já foi lido")
+    return para_json(buscar(banco, id_))
+
+
+@app.put("/api/documentos/{id_}/conferido")
+def marcar_conferido(id_: int, banco: Banco) -> Resumo:
+    fila.marcar_conferido(banco, id_)
+    return para_json(buscar(banco, id_))
+
+
+@app.delete("/api/documentos/{id_}/conferido")
+def desfazer_conferido(id_: int, banco: Banco) -> Resumo:
+    fila.desfazer_conferido(banco, id_)
+    return para_json(buscar(banco, id_))
 
 
 @app.delete("/api/documentos/{id_}", status_code=204)

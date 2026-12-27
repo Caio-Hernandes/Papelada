@@ -16,13 +16,12 @@ import statistics
 import sys
 import threading
 import time
-import unicodedata
 from collections import Counter
 from pathlib import Path
 
+from medicao.gpu import esperar_esfriar, temperatura
 from papelada.processamento.processamento import processar
-from papelada.utils.formatos import centavos, ler_data
-from papelada.worker.gpu import esperar_esfriar, temperatura
+from papelada.utils.formatos import centavos, ler_data, simplificar
 
 INEDITOS = Path(__file__).parent / "ineditos.txt"
 LIMITE_C = 70
@@ -82,11 +81,6 @@ def certo(campo: str, resposta, gabarito) -> bool:
     return simplificar(resposta) == simplificar(gabarito)
 
 
-def simplificar(texto: str) -> str:
-    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]", "", sem_acento.lower())
-
-
 def carregar_gabaritos(base: Path) -> dict:
     gabaritos = {}
     for tipo, caminho in GABARITOS.items():
@@ -118,7 +112,7 @@ def medir(base: Path) -> None:
                 erros.append(f"{campo}: {resposta!r}, certo {gabarito!r}")
             if campo == "valor_total":
                 valores[f"valor {'certo' if ok else 'errado'}, {resultado.status}"] += 1
-        print(f"{id_} {tempos[-1]:.1f}s {resultado.status}", *erros, *resultado.motivos, sep="\n   ", flush=True)
+        print(f"{id_} {tempos[-1]:.1f}s {resultado.status}", *erros, *(motivo.texto for motivo in resultado.motivos), sep="\n   ", flush=True)
 
     print()
     for chave, total in totais.items():

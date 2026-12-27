@@ -1,11 +1,11 @@
 """Exporta os documentos lidos em CSV, no formato que o Excel brasileiro abre direto."""
 
 import csv
-import json
 import sqlite3
 from datetime import date
 from io import StringIO
 
+from papelada.banco.fila import ler_motivos
 from papelada.utils.formatos import reais
 
 CABECALHO = [
@@ -20,6 +20,7 @@ def gerar_csv(documentos: list[sqlite3.Row]) -> str:
     planilha = csv.writer(saida, delimiter=";", lineterminator="\r\n")
     planilha.writerow(CABECALHO)
     for d in documentos:
+        motivos = ler_motivos(d["motivos"])
         planilha.writerow([
             _texto(d["nome"]),
             d["tipo"],
@@ -30,13 +31,20 @@ def gerar_csv(documentos: list[sqlite3.Row]) -> str:
             _dinheiro(d["valor_bruto"]),
             _dinheiro(d["desconto"]),
             _dinheiro(d["valor_total"]),
-            d["status"],
-            _texto(", ".join(json.loads(d["motivos"]))),
+            _situacao(d, motivos),
+            _texto(", ".join(motivo.texto for motivo in motivos)),
             # Em "outro" não há valores nem vencimento, então o que interessa é o texto.
             _texto(d["texto"]) if d["tipo"] == "outro" else "",
         ])
     # A marca no início avisa ao Excel que o texto é UTF-8. Sem ela, os acentos quebram.
     return "\ufeff" + saida.getvalue()
+
+
+def _situacao(d: sqlite3.Row, motivos: list) -> str:
+    if d["antes_da_correcao"]:
+        return "corrigido"
+    # Lido e com motivos é o que uma pessoa revisou e marcou como certo.
+    return "conferido" if d["status"] == "lido" and motivos else d["status"]
 
 
 def _texto(valor: str | None) -> str:

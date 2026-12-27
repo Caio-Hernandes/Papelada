@@ -3,14 +3,17 @@
 import json
 import shutil
 import sqlite3
+from dataclasses import asdict
 from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 
+from papelada.processamento.conferencia import Motivo
 from papelada.processamento.processamento import Resultado
 from papelada.utils.formatos import centavos, ler_data
 
 MAXIMO_DE_TENTATIVAS = 3
+CAMPOS = ["tipo", "empresa", "mes_referencia", "data_emissao", "vencimento", "valor_bruto", "desconto", "valor_total"]
 AGORA = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
 
@@ -77,7 +80,7 @@ def pegar_proximo(banco: sqlite3.Connection) -> sqlite3.Row | None:
 def concluir(banco: sqlite3.Connection, id_: int, resultado: Resultado) -> None:
     colunas = {
         "status": resultado.status,
-        "motivos": json.dumps(resultado.motivos, ensure_ascii=False),
+        "motivos": _guardar_motivos(resultado.motivos),
         "texto": resultado.texto,
         **(_para_o_banco(resultado.campos) if resultado.campos else {}),
     }
@@ -94,7 +97,7 @@ def falhar(banco: sqlite3.Connection, id_: int, motivo: str, definitivo: bool = 
             status = CASE WHEN :definitivo OR tentativas >= :maximo THEN 'falhou' ELSE 'na_fila' END
             WHERE id = :id""",
         {
-            "motivos": json.dumps([motivo], ensure_ascii=False),
+            "motivos": _guardar_motivos([Motivo(motivo)]),
             "definitivo": definitivo,
             "maximo": MAXIMO_DE_TENTATIVAS,
             "id": id_,
@@ -116,6 +119,41 @@ def recuperar_interrompidos(banco: sqlite3.Connection) -> None:
     """
     for linha in banco.execute("SELECT id FROM documentos WHERE status = 'processando'").fetchall():
         falhar(banco, linha["id"], "o processamento foi interrompido")
+
+
+def marcar_conferido(banco: sqlite3.Connection, id_: int) -> None:
+    """Uma pessoa olhou e está certo. Os motivos ficam guardados: são eles que mostram que passou por revisão."""
+    banco.execute("UPDATE documentos SET status = 'lido' WHERE id = ? AND status = 'revisar'", (id_,))
+
+
+def corrigir(banco: sqlite3.Connection, id_: int, campos: dict) -> bool:
+    """Troca os campos pelos que a pessoa digitou. Devolve False se o documento ainda não foi lido."""
+    # Na segunda correção, o COALESCE mantém o que o modelo leu, e não o que foi digitado na primeira.
+    lidos = ", ".join(f"'{campo}', {campo}" for campo in CAMPOS)
+    mudancas = ", ".join(f"{campo} = :{campo}" for campo in CAMPOS)
+    return banco.execute(
+        f"""UPDATE documentos SET antes_da_correcao = COALESCE(antes_da_correcao, json_object({lidos})),
+            {mudancas}, status = 'lido' WHERE id = :id AND status IN ('lido', 'revisar')""",
+        {**campos, "id": id_},
+    ).rowcount == 1
+
+
+def desfazer_conferido(banco: sqlite3.Connection, id_: int) -> None:
+    """Volta ao que era antes de a pessoa conferir ou corrigir."""
+    lidos = ", ".join(f"{campo} = json_extract(antes_da_correcao, '$.{campo}')" for campo in CAMPOS)
+    banco.execute(
+        f"UPDATE documentos SET {lidos}, antes_da_correcao = NULL WHERE id = ? AND antes_da_correcao IS NOT NULL", (id_,)
+    )
+    banco.execute("UPDATE documentos SET status = 'revisar' WHERE id = ? AND status = 'lido' AND motivos <> '[]'", (id_,))
+
+
+def _guardar_motivos(motivos: list[Motivo]) -> str:
+    return json.dumps([asdict(motivo) for motivo in motivos], ensure_ascii=False)
+
+
+def ler_motivos(guardados: str) -> list[Motivo]:
+    # Os documentos mais antigos guardaram só a frase, sem os campos.
+    return [Motivo(m) if isinstance(m, str) else Motivo(**m) for m in json.loads(guardados)]
 
 
 def _para_o_banco(campos: dict) -> dict:

@@ -1,4 +1,4 @@
-"""Evita que a placa de vídeo esquente demais em uma fila longa."""
+"""Só para a medição, que lê 40 documentos seguidos: espera a placa esfriar entre um e outro."""
 
 import subprocess
 import time

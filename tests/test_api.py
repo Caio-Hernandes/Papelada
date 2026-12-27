@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from papelada.api import app as api
 from papelada.banco import fila
 from papelada.banco.conexao import conectar
+from papelada.processamento.conferencia import Motivo
 from papelada.processamento.processamento import Resultado
 
 PDF = b"%PDF-1.7 teste"
@@ -64,10 +65,10 @@ def test_recusa_arquivo_grande(cliente, monkeypatch):
 
 def test_detalhe_traz_o_texto_e_os_valores_em_centavos(cliente, banco):
     id_ = enviar(cliente).json()["id"]
-    fila.concluir(banco, id_, Resultado("texto lido", CAMPOS, ["um motivo"]))
+    fila.concluir(banco, id_, Resultado("texto lido", CAMPOS, [Motivo("um motivo", ["valor_total"])]))
     documento = cliente.get(f"/api/documentos/{id_}").json()
     assert (documento["texto"], documento["valor_total"], documento["motivos"]) == (
-        "texto lido", 122311, ["um motivo"],
+        "texto lido", 122311, [{"texto": "um motivo", "campos": ["valor_total"]}],
     )
     assert "texto" not in cliente.get("/api/documentos").json()[0]
 
@@ -113,9 +114,78 @@ def test_nao_exclui_enquanto_o_worker_esta_lendo(cliente, banco, pasta):
     assert cliente.delete(f"/api/documentos/{id_}").status_code == 204
 
 
-@pytest.mark.parametrize("metodo, caminho", [("GET", ""), ("GET", "/arquivo"), ("DELETE", "")])
+def test_marcar_como_conferido_e_desfazer(cliente, banco):
+    id_ = enviar(cliente).json()["id"]
+    endereco = f"/api/documentos/{id_}/conferido"
+    assert cliente.put(endereco).json()["status"] == "na_fila"  # ainda não foi lido
+
+    fila.concluir(banco, id_, Resultado("texto", CAMPOS, [Motivo("empresa não aparece no texto", ["empresa"])]))
+    marcado = cliente.put(endereco).json()
+    assert (marcado["status"], marcado["motivos"][0]["campos"]) == ("lido", ["empresa"])
+    assert ";conferido;" in cliente.get("/api/documentos.csv").text
+    assert cliente.delete(endereco).json()["status"] == "revisar"
+
+
+CORRECAO = {
+    "tipo": "boleto", "empresa": "Escola", "mes_referencia": "03/2026", "data_emissao": None,
+    "vencimento": "2026-03-06", "valor_bruto": None, "desconto": None, "valor_total": 21631,
+}
+
+
+def test_corrigir_vai_para_a_planilha_e_desfazer_devolve_o_que_o_modelo_leu(cliente, banco):
+    id_ = enviar(cliente).json()["id"]
+    fila.concluir(banco, id_, Resultado("texto", CAMPOS, [Motivo("valor errado", ["valor_total"])]))
+    antes = cliente.get(f"/api/documentos/{id_}").json()
+
+    cliente.put(f"/api/documentos/{id_}/campos", json={**CORRECAO, "valor_total": 1})
+    corrigido = cliente.put(f"/api/documentos/{id_}/campos", json=CORRECAO).json()
+    assert {campo: corrigido[campo] for campo in CORRECAO} == CORRECAO
+    assert (corrigido["status"], corrigido["corrigido"]) == ("lido", True)
+    planilha = cliente.get("/api/documentos.csv").text
+    assert "06/03/2026;;;216,31;corrigido;valor errado" in planilha
+
+    cliente.delete(f"/api/documentos/{id_}/conferido")
+    assert cliente.get(f"/api/documentos/{id_}").json() == antes
+
+
+def test_nao_corrige_antes_de_ler(cliente):
+    id_ = enviar(cliente).json()["id"]
+    assert cliente.put(f"/api/documentos/{id_}/campos", json=CORRECAO).status_code == 409
+
+
+@pytest.mark.parametrize("campo, valor", [
+    ("tipo", "nota"), ("empresa", ""), ("vencimento", "2026-02-31"), ("mes_referencia", "13/2026"), ("valor_total", -1),
+])
+def test_recusa_correcao_invalida(cliente, banco, campo, valor):
+    id_ = enviar(cliente).json()["id"]
+    fila.concluir(banco, id_, Resultado("texto", CAMPOS))
+    assert cliente.put(f"/api/documentos/{id_}/campos", json={**CORRECAO, campo: valor}).status_code == 422
+
+
+def test_banco_criado_antes_da_correcao_ganha_a_coluna(cliente, banco, pasta):
+    id_ = enviar(cliente).json()["id"]
+    banco.execute("ALTER TABLE documentos DROP COLUMN antes_da_correcao")
+    assert cliente.get(f"/api/documentos/{id_}").json()["corrigido"] is False
+
+
+def test_documento_antigo_guardou_so_a_frase(cliente, banco):
+    id_ = enviar(cliente).json()["id"]
+    banco.execute("""UPDATE documentos SET status = 'revisar', motivos = '["empresa não aparece no texto"]'""")
+    motivos = cliente.get(f"/api/documentos/{id_}").json()["motivos"]
+    assert motivos == [{"texto": "empresa não aparece no texto", "campos": []}]
+    assert "empresa não aparece no texto" in cliente.get("/api/documentos.csv").text
+
+
+def test_desfazer_nao_marca_quem_nunca_precisou_de_revisao(cliente, banco):
+    id_ = enviar(cliente).json()["id"]
+    fila.concluir(banco, id_, Resultado("texto", CAMPOS))
+    assert cliente.delete(f"/api/documentos/{id_}/conferido").json()["status"] == "lido"
+
+
+@pytest.mark.parametrize("metodo, caminho", [("GET", ""), ("GET", "/arquivo"), ("DELETE", ""), ("PUT", "/conferido"), ("DELETE", "/conferido"), ("PUT", "/campos")])
 def test_documento_que_nao_existe(cliente, metodo, caminho):
-    assert cliente.request(metodo, f"/api/documentos/99{caminho}").status_code == 404
+    corpo = CORRECAO if caminho == "/campos" else None
+    assert cliente.request(metodo, f"/api/documentos/99{caminho}", json=corpo).status_code == 404
 
 
 def test_csv_so_com_os_prontos_e_sem_formula(cliente, banco):

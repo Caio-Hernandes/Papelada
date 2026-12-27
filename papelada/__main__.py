@@ -6,7 +6,6 @@ python -m papelada enviar conta.pdf foto.jpg põe documentos na fila
 python -m papelada lista                     mostra os documentos e os status
 """
 
-import json
 import sys
 from pathlib import Path
 
@@ -34,8 +33,8 @@ def lista() -> None:
     for d in conectar().execute("SELECT * FROM documentos ORDER BY id"):
         valor = "" if d["valor_total"] is None else f"R$ {reais(d['valor_total'] / 100)}"
         print(f"{d['id']:>3}  {d['status']:<12} {d['tipo'] or '':<17} {valor:<14} {d['nome']}")
-        for motivo in json.loads(d["motivos"]):
-            print(f"       - {motivo}")
+        for motivo in fila.ler_motivos(d["motivos"]):
+            print(f"       - {motivo.texto}")
 
 
 def worker() -> None:

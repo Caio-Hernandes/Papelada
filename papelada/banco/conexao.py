@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS documentos (
     desconto INTEGER,
     valor_total INTEGER,
     enviado_em TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    processado_em TEXT
+    processado_em TEXT,
+    antes_da_correcao TEXT
 )
 """
 
@@ -40,4 +41,16 @@ def conectar(pasta: Path = DADOS) -> sqlite3.Connection:
     # WAL deixa a API ler enquanto o worker grava.
     banco.execute("PRAGMA journal_mode = WAL")
     banco.execute(TABELA)
+    _atualizar_tabela(banco)
     return banco
+
+
+def _atualizar_tabela(banco: sqlite3.Connection) -> None:
+    """Acrescenta a coluna que os bancos criados antes da correção não têm."""
+    if any(coluna["name"] == "antes_da_correcao" for coluna in banco.execute("PRAGMA table_info(documentos)")):
+        return
+    try:
+        banco.execute("ALTER TABLE documentos ADD COLUMN antes_da_correcao TEXT")
+    except sqlite3.OperationalError as erro:
+        if "duplicate column" not in str(erro):  # a API e o worker podem abrir o banco ao mesmo tempo
+            raise

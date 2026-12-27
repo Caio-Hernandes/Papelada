@@ -1,4 +1,3 @@
-import json
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
@@ -6,6 +5,7 @@ import pytest
 
 from papelada.banco import fila
 from papelada.banco.conexao import conectar
+from papelada.processamento.conferencia import Motivo
 from papelada.processamento.extracao import ModeloIndisponivel
 from papelada.processamento.leitura import ArquivoInvalido
 from papelada.processamento.processamento import Resultado
@@ -79,12 +79,12 @@ def test_ninguem_pega_o_mesmo_documento(enviar, pasta):
 
 def test_resultado_gravado_em_centavos_e_datas_iso(banco, enviar):
     id_ = enviar()
-    fila.concluir(banco, id_, Resultado("texto", CAMPOS, ["data inválida"]))
+    fila.concluir(banco, id_, Resultado("texto", CAMPOS, [Motivo("data inválida")]))
     documento = buscar(banco, id_)
     assert documento["status"] == "revisar"
     assert (documento["valor_total"], documento["valor_bruto"], documento["desconto"]) == (122311, None, 0)
     assert (documento["vencimento"], documento["data_emissao"]) == ("2026-03-05", None)
-    assert json.loads(documento["motivos"]) == ["data inválida"]
+    assert fila.ler_motivos(documento["motivos"]) == [Motivo("data inválida")]
 
 
 def test_resultado_apaga_o_motivo_da_falha_anterior(banco, enviar):

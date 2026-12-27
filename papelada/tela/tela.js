@@ -136,43 +136,46 @@ function desenharRecentes() {
     if (estaPendente(d)) recentes.add(d.id);
     else if (d.id === abertoAgora()) recentes.delete(d.id); // o resultado já foi visto
   }
-  const lista = documentos.filter((d) => recentes.has(d.id));
+  // Na ordem da fila: o que está sendo lido, os próximos e, no fim, os que já terminaram.
+  const vez = (d) => ({ processando: 0, na_fila: 1 })[d.status] ?? 2;
+  const lista = documentos.filter((d) => recentes.has(d.id)).sort((a, b) => vez(a) - vez(b) || (vez(a) < 2 ? a.id - b.id : b.id - a.id));
   const versao = JSON.stringify(lista);
   if (versao === desenhado.recentes) return;
   desenhado.recentes = versao;
-  const extras = lista.length - 3;
-  $("recentes").replaceChildren(...lista.slice(0, 3).map(recente),
+  const extras = lista.length - 5;
+  $("recentes").replaceChildren(...lista.slice(0, 5).map(recente),
     ...(extras > 0 ? [criar("a", { href: "#documentos" }, plural(extras, "Mais 1 documento", "Mais % documentos"), criar("span", { class: "ver" }, "Ver todos"))] : []));
 }
 
 // --- Um documento
 
-function campos(d) {
+function campos(d, emDuvida = []) {
   const temDesconto = d.desconto > 0;
   const linhas = [
-    ["Valor", d.valor_total != null && dinheiro(d.valor_total), "valor"],
-    ["Vencimento", d.vencimento && data(d.vencimento)],
-    ["Emissão", d.data_emissao && data(d.data_emissao)],
-    ["Mês de referência", d.mes_referencia],
-    ["Antes do desconto", temDesconto && d.valor_bruto != null && dinheiro(d.valor_bruto)],
-    ["Desconto", temDesconto && dinheiro(d.desconto)],
+    ["Valor", d.valor_total != null && dinheiro(d.valor_total), "valor_total"],
+    ["Vencimento", d.vencimento && data(d.vencimento), "vencimento"],
+    ["Emissão", d.data_emissao && data(d.data_emissao), "data_emissao"],
+    ["Mês de referência", d.mes_referencia, "mes_referencia"],
+    ["Antes do desconto", (temDesconto || emDuvida.includes("valor_bruto")) && d.valor_bruto != null && dinheiro(d.valor_bruto), "valor_bruto"],
+    ["Desconto", temDesconto && dinheiro(d.desconto), "desconto"],
   ].filter(([, valor]) => valor);
   if (!linhas.length) return null;
-  return criar("dl", {}, ...linhas.map(([nome, valor, classe]) =>
-    criar("div", {}, criar("dt", {}, nome), criar("dd", { class: classe }, valor))));
+  return criar("dl", {}, ...linhas.map(([nome, valor, campo]) =>
+    criar("div", { class: emDuvida.includes(campo) ? "duvida" : null }, criar("dt", {}, nome), criar("dd", { class: campo === "valor_total" ? "valor" : null }, valor))));
 }
 
-function texto(d) {
+function texto(d, emDuvida) {
   if (!d.texto) return null;
   const copiar = criar("button", { class: "discreto copiar", type: "button", onclick: async () => {
     await navigator.clipboard.writeText(d.texto);
     copiar.textContent = "Copiado";
     setTimeout(() => (copiar.textContent = "Copiar"), 2000);
   } }, "Copiar");
-  const conteudo = [copiar, criar("pre", { tabindex: "0", "aria-label": "Texto lido" }, d.texto)];
+  const conteudo = [copiar, criar("pre", { tabindex: "0", "aria-label": "Texto extraído" }, ...(emDuvida ? grifar(d.texto, emDuvida) : [d.texto]))];
   // Em "outro" não há campos que resumam o documento, então o texto é o resultado.
-  if (d.tipo === "outro" || !d.tipo) return criar("section", { class: "texto" }, criar("h2", {}, "Texto lido"), ...conteudo);
-  return criar("details", { class: "texto" }, criar("summary", {}, "Ver texto lido"), ...conteudo);
+  // Na revisão, ele ajuda a achar o valor certo. Nos dois casos, já aparece aberto.
+  if (d.tipo === "outro" || !d.tipo || emDuvida) return criar("section", { class: "texto" }, criar("h2", {}, "Texto extraído"), ...conteudo);
+  return criar("details", { class: "texto" }, criar("summary", {}, "Ver texto extraído"), ...conteudo);
 }
 
 function lendo(d) {
@@ -193,11 +196,11 @@ function lendo(d) {
   );
 }
 
-function motivos(d) {
-  if (!d.motivos.length || estaPendente(d)) return null;
+function falha(d) {
+  if (d.status !== "falhou") return null;
   return criar("section", { class: "motivos" },
-    criar("strong", {}, d.status === "falhou" ? "Não consegui ler este documento" : "Confira com o original antes de usar"),
-    criar("ul", {}, ...d.motivos.map((motivo) => criar("li", {}, motivo))),
+    criar("strong", {}, "Não consegui ler este documento"),
+    criar("ul", {}, ...d.motivos.map((motivo) => criar("li", {}, motivo.texto))),
   );
 }
 
@@ -209,21 +212,160 @@ function original(d) {
         criar("img", { src: endereco, alt: `Arquivo original: ${d.nome}` })));
 }
 
+// --- Revisão: o que está em dúvida, o texto extraído e o documento, para uma pessoa decidir
+
+// Destaca no texto os candidatos ao campo em dúvida: todos os valores, ou todas as datas.
+function grifar(texto, emDuvida) {
+  const procurar = [];
+  if (emDuvida.some((campo) => ["valor_total", "desconto", "valor_bruto"].includes(campo))) procurar.push("(?<![\\d.,])\\d{1,3}(?:\\.\\d{3})*,\\d{2}(?![\\d.,]*\\d)");
+  if (emDuvida.some((campo) => ["vencimento", "data_emissao"].includes(campo))) procurar.push("(?<!\\d)\\d{1,2}/\\d{1,2}/\\d{2,4}(?!\\d)");
+  if (emDuvida.includes("mes_referencia")) procurar.push("(?<![\\d/])\\d{1,2}/\\d{4}(?!\\d)");
+  if (emDuvida.includes("empresa")) procurar.push("[^\\n|]*(?:ltda|s\\.a\\.|eireli|\\bme\\b|\\bepp\\b)[^\\n|]*");
+  if (!procurar.length) return [texto];
+  // Com o parêntese em volta, o split devolve também o que achou, nas posições ímpares.
+  return texto.split(new RegExp(`(${procurar.join("|")})`, "i")).map((parte, i) => (i % 2 ? criar("mark", {}, parte) : parte));
+}
+
+function revisao(d) {
+  const emDuvida = d.motivos.flatMap((motivo) => motivo.campos);
+  return criar("section", { class: "ficha revisar" },
+    cabecalho(d, emDuvida.includes("empresa")),
+    criar("section", { class: "problema" },
+      criar("span", { class: "carimbo" }, "Precisa conferir"),
+      criar("ul", {}, ...d.motivos.map((motivo) => criar("li", {}, motivo.texto))),
+      emDuvida.length ? criar("p", {}, "Procure o certo no documento. No texto extraído, os trechos grifados ajudam a achar.") : null,
+    ),
+    texto(d, emDuvida),
+    d.tipo ? campos(d, emDuvida) : null,
+    criar("div", { class: "acoes" },
+      criar("button", { class: "botao principal", type: "button", onclick: () => conferir(d, "PUT") }, "Está certo"),
+      criar("button", { class: "botao corrigir", type: "button", onclick: () => editar(d, emDuvida) }, "Corrigir"),
+      botaoExcluir(d),
+    ),
+  );
+}
+
+function cabecalho(d, emDuvida) {
+  return criar("div", { class: emDuvida ? "duvida" : null },
+    criar("h1", {}, d.empresa ?? d.nome),
+    d.tipo ? criar("p", {}, TIPOS[d.tipo]) : null,
+    d.paginas > 1 ? criar("p", {}, criar("a", { href: `/api/documentos/${d.id}/arquivo`, target: "_blank" }, `Abrir as ${d.paginas} páginas`)) : null,
+  );
+}
+
+function acoes(d) {
+  return criar("div", { class: "acoes" },
+    criar("a", { class: "botao principal", href: "#" }, "Enviar outro"),
+    estaPronto(d) ? criar("a", { class: "botao", href: planilha([d.id]), download: "" }, "Baixar planilha") : null,
+    botaoExcluir(d),
+  );
+}
+
+const botaoExcluir = (d) => criar("button", { class: "discreto", type: "button", onclick: () => confirmarExclusao(d) }, "Excluir");
+
+// PUT marca como conferido e DELETE desfaz, inclusive a correção.
+const conferir = (d, metodo) => salvar(`/api/documentos/${d.id}/conferido`, { method: metodo });
+
+async function salvar(endereco, opcoes) {
+  try {
+    await pedir(endereco, opcoes);
+    await atualizar();
+    $("documento").querySelector("h1").scrollIntoView({ block: "nearest" });
+    $("documento").focus({ preventScroll: true });
+  } catch (erro) {
+    avisar(erro instanceof ErroDaApi ? erro.message : "Não consegui salvar. Confira se a API está aberta.");
+  }
+}
+
+// --- Correção: os campos viram um formulário, no mesmo lugar
+
+// Cada tipo de campo sabe mostrar o valor guardado e ler o que a pessoa digitou. Ler devolve undefined se não entender.
+const COMO_DIGITAR = {
+  texto: { mostrar: (v) => v, ler: (t) => t },
+  mes: { mostrar: (v) => v, exemplo: "MM/AAAA", ler: (t) => (/^(0?[1-9]|1[0-2])\/\d{4}$/.test(t) ? t.padStart(7, "0") : undefined) },
+  data: { mostrar: data, exemplo: "DD/MM/AAAA", ler(t) {
+    const [, dia, mes, ano] = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) ?? [];
+    const iso = `${ano}-${mes?.padStart(2, "0")}-${dia?.padStart(2, "0")}`;
+    const lida = new Date(`${iso}T00:00Z`); // 31/02 viraria 03/03, então confere se voltou igual
+    return !isNaN(lida) && lida.toISOString().startsWith(iso) ? iso : undefined;
+  } },
+  dinheiro: { mostrar: (v) => (v / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }), exemplo: "1.234,56", ler(t) {
+    const numero = t.replace(/^R\$\s*/, "");
+    if (!/^(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?$/.test(numero)) return undefined;
+    return Math.round(Number(numero.replaceAll(".", "").replace(",", ".")) * 100);
+  } },
+};
+const EDITAVEIS = [
+  ["empresa", "Empresa", "texto"],
+  ["valor_total", "Valor", "dinheiro"],
+  ["vencimento", "Vencimento", "data"],
+  ["data_emissao", "Emissão", "data"],
+  ["mes_referencia", "Mês de referência", "mes"],
+  ["valor_bruto", "Antes do desconto", "dinheiro"],
+  ["desconto", "Desconto", "dinheiro"],
+];
+
+function editar(d, emDuvida = []) {
+  const lado = $("documento").querySelector(".ficha");
+  const antes = [...lado.querySelectorAll("dl, .ficha > .corrigir, .acoes")];
+  const tipo = criar("select", {}, ...Object.entries(TIPOS).map(([valor, nome]) =>
+    criar("option", { value: valor, selected: valor === (d.tipo ?? "outro") ? "" : null }, nome)));
+  const entradas = EDITAVEIS.map(([campo, nome, como]) => {
+    const { mostrar, exemplo } = COMO_DIGITAR[como];
+    const entrada = criar("input", { name: campo, value: d[campo] == null ? "" : mostrar(d[campo]), placeholder: exemplo, maxlength: 200, autocomplete: "off", oninput: () => entrada.setCustomValidity("") });
+    return [entrada, criar("label", { class: emDuvida.includes(campo) ? "duvida" : null }, nome, entrada)];
+  });
+
+  function ler() {
+    const novos = { tipo: tipo.value };
+    for (const [i, [campo, , como]] of EDITAVEIS.entries()) {
+      const [entrada] = entradas[i];
+      const digitado = entrada.value.trim();
+      novos[campo] = digitado ? COMO_DIGITAR[como].ler(digitado) : null;
+      if (novos[campo] === undefined) {
+        entrada.setCustomValidity(como === "data" ? "Digite uma data que exista, como 05/03/2026" : `Digite no formato ${COMO_DIGITAR[como].exemplo}`);
+        entrada.reportValidity();
+        return null;
+      }
+    }
+    return novos;
+  }
+
+  function cancelar() {
+    formulario.replaceWith(...antes.slice(0, -1));
+    lado.append(antes.at(-1)); // os botões ficam sempre no fim, depois do texto extraído
+    lado.querySelector(".corrigir").focus();
+  }
+
+  const formulario = criar("form", { class: "edicao", novalidate: "", onsubmit: (evento) => {
+    evento.preventDefault();
+    const novos = ler();
+    if (!novos) return;
+    salvar(`/api/documentos/${d.id}/campos`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(novos) });
+  }, onkeydown: (evento) => evento.key === "Escape" && cancelar() },
+    criar("label", {}, "Tipo", criar("span", { class: "escolha" }, tipo)),
+    ...entradas.map(([, rotulo]) => rotulo),
+    criar("div", { class: "acoes" },
+      criar("button", { class: "botao principal" }, "Salvar correção"),
+      criar("button", { class: "discreto", type: "button", onclick: cancelar }, "Cancelar")),
+  );
+  antes[0].before(formulario);
+  for (const parte of antes) parte.remove();
+  const primeira = (entradas.find(([entrada]) => emDuvida.includes(entrada.name)) ?? entradas[0])[0];
+  primeira.focus();
+  primeira.select();
+}
+
 function ficha(d) {
   return criar("section", { class: `ficha ${d.status}` },
-    criar("div", {},
-      criar("h1", {}, d.empresa ?? d.nome),
-      d.tipo ? criar("p", {}, TIPOS[d.tipo]) : null,
-      d.paginas > 1 ? criar("p", {}, criar("a", { href: `/api/documentos/${d.id}/arquivo`, target: "_blank" }, `Abrir as ${d.paginas} páginas`)) : null,
-    ),
-    motivos(d),
+    cabecalho(d),
+    falha(d),
+    d.status === "lido" && (d.corrigido || d.motivos.length) ? criar("p", { class: "conferido" }, d.corrigido ? "Corrigido por você. " : "Conferido por você. ",
+      criar("button", { class: "discreto", type: "button", onclick: () => conferir(d, "DELETE") }, "Desfazer")) : null,
     d.tipo ? campos(d) : null,
+    estaPronto(d) ? criar("button", { class: "discreto corrigir", type: "button", onclick: () => editar(d) }, "Corrigir") : null,
     texto(d),
-    criar("div", { class: "acoes" },
-      criar("a", { class: "botao principal", href: "#" }, "Enviar outro"),
-      estaPronto(d) ? criar("a", { class: "botao", href: planilha([d.id]), download: "" }, "Baixar planilha") : null,
-      criar("button", { class: "discreto", type: "button", onclick: () => confirmarExclusao(d) }, "Excluir"),
-    ),
+    acoes(d),
   );
 }
 
@@ -235,13 +377,17 @@ async function desenharDocumento(id) {
   const d = naLista && (await pedir(`/api/documentos/${id}`));
   if (abertoAgora() !== id) return; // a pessoa já abriu outro enquanto este carregava
   desenhado.documento = versao;
+  $("documento").classList.toggle("revisao", d?.status === "revisar");
   if (!d) $("documento").replaceChildren(criar("section", { class: "sumiu" }, criar("h1", {}, "Este documento não existe mais")));
   else {
-    const lado = estaPendente(d) ? lendo(d) : ficha(d);
+    const lado = estaPendente(d) ? lendo(d) : d.status === "revisar" ? revisao(d) : ficha(d);
     // Quando a leitura termina, só os dados mudam: o original já está na tela.
     const mesmo = $("documento").querySelector(`.original[data-id="${id}"]`);
     if (mesmo) mesmo.previousElementSibling.replaceWith(lado);
     else $("documento").replaceChildren(lado, original(d));
+    // O texto extraído já abre no primeiro trecho grifado, com duas linhas antes dele.
+    const grifo = lado.querySelector("mark");
+    if (grifo) grifo.closest("pre").scrollTop = grifo.offsetTop - grifo.closest("pre").offsetTop - 60;
   }
 }
 
@@ -303,8 +449,13 @@ async function enviar(arquivos) {
       avisar(`${arquivo.name}: ${erro instanceof ErroDaApi ? erro.message : "não consegui enviar"}`);
     }
   }
-  // Um só: vai direto para o resultado dele. Vários: vai para a lista.
-  if (enviados.length) location.hash = enviados.length === 1 ? enviados[0].id : "documentos";
+  // Um só: vai direto para o resultado dele. Vários: fica na página inicial, que mostra o andamento de cada um.
+  if (enviados.length === 1) location.hash = enviados[0].id;
+  else if (enviados.length) {
+    location.hash = "";
+    await atualizar().catch(() => {});
+    $("recentes").scrollIntoView({ block: "nearest" });
+  }
 }
 
 // Cada abertura troca a ação do botão, então só o documento mostrado na janela pode ser excluído.

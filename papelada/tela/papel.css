@@ -30,7 +30,7 @@
 
   /* "Precisa conferir" vira um carimbo: moldura dupla, letra maiúscula e a tinta com falhas.
      As falhas são uma máscara de ruído, que apaga pontinhos da moldura e da letra. */
-  .papel #lista .revisar .direita:last-child {
+  .papel :is(#lista .revisar .direita:last-child, .carimbo) {
     --falhas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='120'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.28' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -4.5 0 0 0 3.6'/%3E%3C/filter%3E%3Crect width='220' height='120' filter='url(%23f)'/%3E%3C/svg%3E");
     position: relative;
     margin-top: .375rem;
@@ -46,7 +46,7 @@
     transform: rotate(-3deg);
     mask: var(--falhas);
   }
-  .papel #lista .revisar .direita:last-child::before { content: ""; position: absolute; inset: 1.5px; border: 1px solid; border-radius: 2px; }
+  .papel :is(#lista .revisar .direita:last-child, .carimbo)::before { content: ""; position: absolute; inset: 1.5px; border: 1px solid; border-radius: 2px; }
 
   /* Enquanto lê, um lápis rabisca cada linha, no lugar em que o valor vai entrar. */
   .papel .lendo .vazio { --traco: 7.5rem; position: relative; border-color: rgb(90 84 72 / .5); opacity: 1; animation: none; }
