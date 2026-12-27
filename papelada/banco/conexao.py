@@ -4,7 +4,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-DADOS = Path(os.environ.get("PAPELADA_DADOS", Path(__file__).parent.parent / "dados"))
+DADOS = Path(os.environ.get("PAPELADA_DADOS", Path(__file__).parents[2] / "dados"))
 
 # Dinheiro em centavos inteiros e datas em AAAA-MM-DD, para somar e ordenar sem surpresa.
 TABELA = """
@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS documentos (
 def conectar(pasta: Path = DADOS) -> sqlite3.Connection:
     (pasta / "arquivos").mkdir(parents=True, exist_ok=True)
     # Cada comando é gravado na hora. O timeout é a espera quando outro processo está gravando.
-    banco = sqlite3.connect(pasta / "papelada.db", timeout=5, autocommit=True)
+    # A API usa threads: cada requisição tem a sua conexão, mas ela pode mudar de thread no caminho.
+    banco = sqlite3.connect(pasta / "papelada.db", timeout=5, autocommit=True, check_same_thread=False)
     banco.row_factory = sqlite3.Row
     # WAL deixa a API ler enquanto o worker grava.
     banco.execute("PRAGMA journal_mode = WAL")

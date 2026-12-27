@@ -3,9 +3,9 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from papelada.conferencia import conferir
-from papelada.extracao import TextoLongo, extrair_campos
-from papelada.leitura import ler_documento
+from papelada.processamento.conferencia import conferir
+from papelada.processamento.extracao import TextoLongo, extrair_campos
+from papelada.processamento.leitura import ler_documento
 
 
 @dataclass

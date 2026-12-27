@@ -1,26 +1,65 @@
-"""As mudanças de status de um documento, do envio ao resultado."""
+"""Tudo que muda um documento no banco: envio, resultado, falha e exclusão."""
 
 import json
 import shutil
 import sqlite3
 from pathlib import Path
+from typing import BinaryIO
 from uuid import uuid4
 
-from papelada.conferencia import centavos, ler_data
-from papelada.processamento import Resultado
+from papelada.processamento.processamento import Resultado
+from papelada.utils.formatos import centavos, ler_data
 
 MAXIMO_DE_TENTATIVAS = 3
 AGORA = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
 
-def enviar(banco: sqlite3.Connection, origem: Path, pasta: Path) -> int:
+class TipoNaoAceito(Exception):
+    """O arquivo não é PDF, PNG nem JPG."""
+
+
+class EstaSendoLido(Exception):
+    """O worker está com o documento aberto."""
+
+
+def enviar(banco: sqlite3.Connection, nome: str, conteudo: BinaryIO, pasta: Path) -> int:
     # O nome guardado é sorteado, para dois "conta.pdf" não se sobrescreverem. A cópia vem antes
     # do registro: se algo falhar no meio, sobra um arquivo solto, e não um documento sem arquivo.
-    arquivo = uuid4().hex + origem.suffix.lower()
-    shutil.copyfile(origem, pasta / "arquivos" / arquivo)
-    return banco.execute(
-        "INSERT INTO documentos (nome, arquivo) VALUES (?, ?)", (origem.name, arquivo)
-    ).lastrowid
+    arquivo = uuid4().hex + _descobrir_extensao(conteudo)
+    with open(pasta / "arquivos" / arquivo, "wb") as destino:
+        shutil.copyfileobj(conteudo, destino)
+    return banco.execute("INSERT INTO documentos (nome, arquivo) VALUES (?, ?)", (nome, arquivo)).lastrowid
+
+
+def _descobrir_extensao(conteudo: BinaryIO) -> str:
+    """Olha o começo do arquivo, porque o nome pode mentir: um .exe renomeado para .pdf."""
+    inicio = conteudo.read(1024)
+    conteudo.seek(0)
+    if b"%PDF-" in inicio:
+        return ".pdf"
+    if inicio.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if inicio.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    raise TipoNaoAceito
+
+
+def excluir(banco: sqlite3.Connection, id_: int, pasta: Path) -> bool:
+    """Apaga o registro e o arquivo. Devolve False se o documento não existe."""
+    # A transação impede o worker de pegar o documento entre a conferência e a exclusão.
+    banco.execute("BEGIN IMMEDIATE")
+    try:
+        documento = banco.execute("SELECT arquivo, status FROM documentos WHERE id = ?", (id_,)).fetchone()
+        if documento is None:
+            return False
+        if documento["status"] == "processando":
+            raise EstaSendoLido
+        # O arquivo sai primeiro: se algo falhar no meio, o registro continua na lista e dá para repetir.
+        (pasta / "arquivos" / documento["arquivo"]).unlink(missing_ok=True)
+        banco.execute("DELETE FROM documentos WHERE id = ?", (id_,))
+        return True
+    finally:
+        banco.execute("COMMIT")
 
 
 def pegar_proximo(banco: sqlite3.Connection) -> sqlite3.Row | None:

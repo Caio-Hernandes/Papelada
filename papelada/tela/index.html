@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Papelada</title>
+  <link rel="icon" href="icone.svg">
+  <link rel="stylesheet" href="tela.css">
+  <script src="tela.js" type="module"></script>
+</head>
+<body>
+  <header>
+    <h1><a href="#">Papelada</a></h1>
+    <a id="csv" class="botao" href="/api/documentos.csv" download hidden>Baixar CSV</a>
+    <label class="botao principal">
+      Enviar documentos
+      <input id="arquivos" type="file" multiple accept=".pdf,.png,.jpg,.jpeg" class="escondido">
+    </label>
+  </header>
+
+  <div id="avisos" role="status"></div>
+
+  <main>
+    <section id="vazio" hidden>
+      <h2>Solte aqui suas contas, boletos, cupons e recibos</h2>
+      <p>O Papelada lê cada um e separa empresa, datas e valores. Aceita PDF, PNG e JPG, e nada sai deste computador.</p>
+    </section>
+    <nav id="lista" aria-label="Documentos"></nav>
+    <article id="detalhe" tabindex="-1"></article>
+  </main>
+
+  <div id="soltar" hidden>Solte para enviar</div>
+
+  <dialog id="confirmar">
+    <form method="dialog">
+      <h2>Excluir este documento?</h2>
+      <p>O <strong id="confirmar-nome"></strong> sai da lista, e a cópia guardada pelo Papelada é apagada. O seu arquivo original não muda.</p>
+      <menu>
+        <button class="botao">Cancelar</button>
+        <button id="confirmar-sim" class="botao perigo">Excluir</button>
+      </menu>
+    </form>
+  </dialog>
+</body>
+</html>

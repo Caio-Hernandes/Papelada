@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from papelada import processamento
-from papelada.extracao import TextoLongo
+from papelada.processamento import processamento
+from papelada.processamento.extracao import TextoLongo
 
 
 def test_documento_sem_texto_nao_chama_o_modelo(monkeypatch):

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from papelada.leitura import ArquivoInvalido, ler_documento, montar_linhas
+from papelada.processamento.leitura import ArquivoInvalido, ler_documento, montar_linhas
 
 
 @dataclass

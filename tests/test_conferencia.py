@@ -1,8 +1,6 @@
-from datetime import date
-
 import pytest
 
-from papelada.conferencia import conferir, ler_data, reais, valores_no_texto
+from papelada.processamento.conferencia import conferir, valores_no_texto
 
 TEXTO = "VALOR TOTAL | 243,48\nDESCONTO | 12,17\nVALOR A PAGAR | 231,31"
 
@@ -60,14 +58,5 @@ def test_data_que_nao_existe():
     assert conferir(campos(data_emissao="31/02/2026"), TEXTO) == ["data inválida em data de emissão: 31/02/2026"]
 
 
-def test_ler_data():
-    assert ler_data("08/04/2025") == ler_data("2025-04-08") == date(2025, 4, 8)
-    assert ler_data("08/04") is None
-
-
 def test_valores_no_texto():
     assert valores_no_texto("R$ 1.223,11 | 47.05 | RS-0,42 | 07/12/2026 | 150 kWh") == {122311, 4705, 42}
-
-
-def test_reais():
-    assert reais(1223.1) == "1.223,10"

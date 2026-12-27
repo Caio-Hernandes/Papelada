@@ -1,7 +1,8 @@
 """Confere os campos que o modelo extraiu. Só aponta problemas, nunca corrige."""
 
 import re
-from datetime import date, datetime
+
+from papelada.utils.formatos import centavos, ler_data, reais
 
 OBRIGATORIOS = {
     "conta_de_consumo": ["empresa", "vencimento", "valor_total"],
@@ -49,24 +50,6 @@ def _conferir_desconto(bruto: float | None, desconto: float, total: float) -> li
     if desconto > total:
         return [f"desconto ({reais(desconto)}) maior que o total ({reais(total)}), podem estar trocados"]
     return []
-
-
-def ler_data(texto: str) -> date | None:
-    for formato in ("%d/%m/%Y", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(texto.strip(), formato).date()
-        except ValueError:
-            pass
-    return None
-
-
-def centavos(valor: float) -> int:
-    """Compara dinheiro em centavos inteiros: em ponto flutuante, 0.1 + 0.2 não dá 0.3."""
-    return round(valor * 100)
-
-
-def reais(valor: float) -> str:
-    return f"{valor:,.2f}".translate(str.maketrans(",.", ".,"))
 
 
 def valores_no_texto(texto: str) -> set[int]:

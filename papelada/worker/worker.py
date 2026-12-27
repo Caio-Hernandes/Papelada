@@ -4,12 +4,12 @@ import sqlite3
 import time
 from pathlib import Path
 
-from papelada import fila
-from papelada.banco import conectar
-from papelada.extracao import ModeloIndisponivel
-from papelada.gpu import esperar_esfriar
-from papelada.leitura import ArquivoInvalido
-from papelada.processamento import processar
+from papelada.banco import fila
+from papelada.banco.conexao import conectar
+from papelada.processamento.extracao import ModeloIndisponivel
+from papelada.processamento.leitura import ArquivoInvalido
+from papelada.processamento.processamento import processar
+from papelada.worker.gpu import esperar_esfriar
 
 
 # Arquivo vazio criado na pasta de dados. Enquanto um worker está ligado, ele fica trancado.

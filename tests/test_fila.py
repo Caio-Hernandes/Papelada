@@ -1,13 +1,15 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 
 import pytest
 
-from papelada import fila, worker
-from papelada.banco import conectar
-from papelada.extracao import ModeloIndisponivel
-from papelada.leitura import ArquivoInvalido
-from papelada.processamento import Resultado
+from papelada.banco import fila
+from papelada.banco.conexao import conectar
+from papelada.processamento.extracao import ModeloIndisponivel
+from papelada.processamento.leitura import ArquivoInvalido
+from papelada.processamento.processamento import Resultado
+from papelada.worker import worker
 
 CAMPOS = {
     "tipo": "boleto",
@@ -34,11 +36,9 @@ def banco(pasta):
 
 
 @pytest.fixture
-def enviar(banco, pasta, tmp_path):
+def enviar(banco, pasta):
     def enviar(nome="conta.pdf"):
-        origem = tmp_path / nome
-        origem.write_text("conteúdo")
-        return fila.enviar(banco, origem, pasta)
+        return fila.enviar(banco, nome, BytesIO(b"%PDF-1.7 teste"), pasta)
 
     return enviar
 

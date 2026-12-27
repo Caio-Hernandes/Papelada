@@ -3,10 +3,18 @@ name = "papelada"
 version = "0.1.0"
 description = "Lê contas, boletos, cupons e recibos com modelos de IA locais"
 requires-python = ">=3.12,<3.14"
-dependencies = ["indra-ocr"]
+dependencies = [
+    "fastapi>=0.168.5",
+    "indra-ocr",
+    "python-multipart>=0.0.37",
+    "uvicorn>=0.58.0",
+]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest",
+]
 
 [tool.uv]
 package = false
