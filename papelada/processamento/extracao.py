@@ -1,11 +1,13 @@
 """Pergunta ao modelo local (Ollama) quais são os campos do documento."""
 
 import json
+import os
 import re
+import socket
 import urllib.error
 import urllib.request
 
-URL = "http://localhost:11434/api/chat"
+URL = os.environ.get("OLLAMA_URL", "http://localhost:11434") + "/api/chat"
 MODELO = "qwen3.5:4b"
 LIMITE_DE_TOKENS = 4096
 
@@ -75,7 +77,8 @@ def extrair_campos(texto: str) -> dict:
         URL, data=json.dumps(pedido).encode(), headers={"Content-Type": "application/json"}
     )
     try:
-        with urllib.request.urlopen(requisicao, timeout=180) as resposta:
+        # Folga para a primeira leitura, que carrega o modelo, e para computadores sem placa de vídeo.
+        with urllib.request.urlopen(requisicao, timeout=600) as resposta:
             corpo = json.load(resposta)
     except urllib.error.HTTPError as erro:
         mensagem = erro.read().decode(errors="replace")
@@ -85,7 +88,8 @@ def extrair_campos(texto: str) -> dict:
             raise ModeloIndisponivel(f"Falta o modelo. Rode: ollama pull {MODELO}") from erro
         raise RuntimeError(f"Ollama respondeu {erro.code}: {mensagem}") from erro
     except urllib.error.URLError as erro:
-        if isinstance(erro.reason, ConnectionRefusedError):
+        # No Docker, um contêiner parado some da rede e o erro é de nome não encontrado.
+        if isinstance(erro.reason, (ConnectionRefusedError, socket.gaierror)):
             raise ModeloIndisponivel("O Ollama não está aberto. Abra o Ollama para continuar.") from erro
         raise
 

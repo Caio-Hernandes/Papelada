@@ -38,7 +38,7 @@
     border: 2px solid;
     border-radius: 4px;
     background: none;
-    color: #ad2a17;
+    color: var(--alerta);
     font-size: .9375rem;
     font-weight: 700;
     letter-spacing: .04em;

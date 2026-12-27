@@ -1,0 +1,6 @@
+# Só entra o que está liberado aqui. Assim, os documentos de dados/ nunca vão parar na imagem.
+*
+!papelada
+!pyproject.toml
+!uv.lock
+**/__pycache__

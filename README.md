@@ -4,9 +4,25 @@ Lê contas, boletos, cupons e recibos com modelos de IA que rodam no próprio co
 
 Você envia uma foto ou um PDF e recebe a empresa, as datas e o valor. Quando algo não bate, o documento fica marcado para conferir. No fim, dá para baixar tudo em uma planilha.
 
-![Lista de documentos com o total e um boleto marcado para conferir](docs/images/documentos.png)
+![Um cupom é enviado, um lápis rabisca os campos enquanto o modelo lê, e o valor aparece](docs/images/leitura.gif)
 
-![Um cupom fiscal com os campos lidos ao lado da foto original](docs/images/documento.png)
+*Em tempo real, com o modelo já carregado em uma GTX 1660 Super.*
+
+## Papel ou terminal
+
+A tela tem dois visuais. No modo claro, ela parece papel: textura, botões pintados à tinta, letra de máquina de escrever, carimbo e um lápis que escreve durante a leitura. No escuro, vira um terminal antigo, com letras verdes e a tela curva. O texto continua sendo texto de verdade, e a textura e a curva começam desligadas: há um botão para elas no topo.
+
+| Papel | Terminal |
+|---|---|
+| ![Lista de documentos com textura de papel e um carimbo vermelho](docs/images/papel.png) | ![A mesma lista em letras verdes, em uma tela de tubo](docs/images/terminal.png) |
+
+## Quando o modelo erra
+
+O documento marcado abre em uma tela de revisão, com o motivo, o texto extraído e o original lado a lado. O campo em dúvida fica sublinhado, e os candidatos ficam grifados no texto. Você confirma que está certo ou corrige.
+
+![Um boleto marcado para conferir é aberto, e o valor é corrigido de 205,49 para 216,31](docs/images/correcao.gif)
+
+O que o modelo tinha lido fica guardado, então a correção pode ser desfeita. Na planilha, a coluna `status` separa o que passou direto (`lido`), o que falta conferir (`revisar`), o que uma pessoa confirmou (`conferido`) e o que ela mudou (`corrigido`).
 
 ## Como funciona
 
@@ -14,7 +30,7 @@ Você envia uma foto ou um PDF e recebe a empresa, as datas e o valor. Quando al
 2. O worker, em outro processo, pega um documento por vez.
 3. O [Indra OCR](https://github.com/datalab-to/indra) transforma a imagem em texto, usando só o processador. O código junta os trechos que estão na mesma altura da página, para cada rótulo ficar ao lado do seu valor.
 4. O Qwen 3.5 de 4B, no Ollama, devolve os campos em JSON.
-5. O código confere a resposta: empresa, datas e valores precisam estar escritos no texto, e o desconto precisa fazer sentido. Ele aponta o problema, mas não corrige. Só há duas exceções: completa o mês de referência que o modelo deixou em branco, e troca "cupom" por "conta" quando o papel tem vencimento.
+5. O código confere a resposta: empresa, datas e valores precisam estar escritos no texto, e o desconto precisa fazer sentido. Cada problema vira um motivo, com os campos em dúvida, para uma pessoa decidir. O código só corrige em dois casos: completa o mês de referência que o modelo deixou em branco, e troca "cupom" por "conta" quando o papel tem vencimento.
 
 A fila existe porque cada documento leva alguns segundos e a placa de vídeo só dá conta de um por vez. Ela fica no próprio SQLite porque há um único worker, e um serviço como o RabbitMQ seria mais uma peça para instalar sem ganho.
 
@@ -49,6 +65,8 @@ Cada documento levou 8,1 s (mediana) e no máximo 14,0 s, em uma GTX 1660 Super 
 - Os recibos ficaram fora da conta de "empresa", porque quem os emite costuma ser uma pessoa.
 - Contas de água, luz e telefone funcionam, mas não foram medidas: a base não tem fotos delas.
 - São só 4 cupons, pouco para concluir algo sobre eles.
+- A conferência garante que o valor está escrito no papel, não que é o valor certo.
+- O mesmo arquivo enviado duas vezes conta duas vezes no total.
 
 Para repetir, baixe a base, descompacte nela o `fotos_reais.zip` do release v1.0 e rode:
 
@@ -58,7 +76,23 @@ uv run python -m medicao.medir PASTA_DA_BASE
 
 ## Como rodar
 
-Precisa do [uv](https://docs.astral.sh/uv/) e do [Ollama](https://ollama.com).
+Só precisa do [Docker](https://docs.docker.com/get-started/get-docker/):
+
+```
+git clone https://github.com/Caio-Hernandes/Papelada
+cd Papelada
+docker compose up
+```
+
+A primeira vez baixa cerca de 7 GB, quase tudo o Ollama e o modelo. Quando os quatro serviços estiverem de pé, abra http://localhost:8000. Depois disso, funciona sem internet.
+
+**Placa de vídeo:** sem mudar nada, o modelo usa só o processador. Com uma placa NVIDIA, tire o `#` da linha `gpus: all` do `compose.yaml`. Em um teste com três PDFs simples, cada um levou de 21 a 29 s em um AMD Ryzen 5 5500 e de 5 a 10 s em uma GTX 1660 Super. A primeira leitura com a placa leva mais de 2 minutos, porque o driver se prepara. Em placas AMD e em Macs, o Docker usa o processador.
+
+Os documentos ficam em um volume do Docker, que continua lá depois de `docker compose down`. Não há login: a página só abre no próprio computador.
+
+### Sem Docker
+
+Para desenvolver, com [uv](https://docs.astral.sh/uv/) e [Ollama](https://ollama.com):
 
 ```
 ollama pull qwen3.5:4b
@@ -72,9 +106,7 @@ uv run python -m papelada api
 uv run python -m papelada worker
 ```
 
-Abra http://localhost:8000 e envie os documentos. Os testes rodam com `uv run pytest`.
-
-Os documentos e o banco ficam na pasta `dados/`, fora do git. Não há login: a API foi feita para uso no próprio computador.
+Os testes rodam com `uv run pytest`. Aqui os documentos ficam na pasta `dados/`, fora do git, separados dos do Docker.
 
 ## API
 
@@ -82,7 +114,7 @@ Os documentos e o banco ficam na pasta `dados/`, fora do git. Não há login: a 
 |---|---|---|
 | POST | `/api/documentos` | recebe um arquivo e o põe na fila |
 | GET | `/api/documentos` | lista os documentos |
-| GET | `/api/documentos/{id}` | campos, motivos e texto lido |
+| GET | `/api/documentos/{id}` | campos, motivos e texto extraído |
 | GET | `/api/documentos/{id}/arquivo` | o arquivo original |
 | GET | `/api/documentos.csv` | exporta os que já foram lidos, ou só alguns com `?id=3&id=7` |
 | PUT | `/api/documentos/{id}/campos` | corrige os campos à mão e guarda o que o modelo tinha lido |
@@ -93,5 +125,5 @@ A documentação interativa fica em http://localhost:8000/docs.
 
 ## Créditos
 
-- Documentos da medição e das imagens: base de André Carvalho Araújo, licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt-br). A conta de luz da lista é um exemplo criado para este projeto.
+- Documentos da medição, das imagens e dos GIFs: base de André Carvalho Araújo, licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt-br). A conta de luz da lista é um exemplo criado para este projeto.
 - Fontes da tela: [Cascadia Mono](https://github.com/microsoft/cascadia-code) no modo escuro e [Courier Prime](https://github.com/quoteunquoteapps/CourierPrime) no claro, licença OFL.

@@ -206,11 +206,17 @@ function falha(d) {
 
 function original(d) {
   const endereco = `/api/documentos/${d.id}/arquivo`;
-  return criar("div", { class: `original ${d.paginas > 1 ? "paginas" : ""}`, "data-id": d.id, style: d.proporcao ? `--proporcao: ${d.proporcao}` : null }, d.nome.toLowerCase().endsWith(".pdf")
+  const pdf = d.nome.toLowerCase().endsWith(".pdf");
+  // Sem o número de páginas, a API não conseguiu abrir o PDF, e o navegador mostraria uma tela preta de erro.
+  if (pdf && !d.paginas) return semOriginal(d);
+  const imagem = pdf ? null : criar("img", { src: endereco, alt: `Arquivo original: ${d.nome}`, onerror: () => imagem.closest(".original").replaceWith(semOriginal(d)) });
+  return criar("div", { class: `original ${d.paginas > 1 ? "paginas" : ""}`, "data-id": d.id, style: d.proporcao ? `--proporcao: ${d.proporcao}` : null }, pdf
     ? criar("iframe", { src: `${endereco}#toolbar=0&navpanes=0&view=FitH`, title: `Arquivo original: ${d.nome}` })
-    : criar("a", { href: endereco, target: "_blank", title: "Abrir em tamanho real" },
-        criar("img", { src: endereco, alt: `Arquivo original: ${d.nome}` })));
+    : criar("a", { href: endereco, target: "_blank", title: "Abrir em tamanho real" }, imagem));
 }
+
+const semOriginal = (d) => criar("div", { class: "original sem-original", "data-id": d.id },
+  criar("p", {}, "Não dá para mostrar este arquivo. Ele pode estar estragado ou protegido por senha."));
 
 // --- Revisão: o que está em dúvida, o texto extraído e o documento, para uma pessoa decidir
 

@@ -11,7 +11,7 @@
 
 /* No escuro, um terminal de letras verdes; no claro, papel creme com o verde só no destaque.
    No escuro há um verde só, mais forte ou mais fraco, como num monitor de fósforo.
-   O verde forte marca a próxima ação e o valor. O âmbar é só para o que precisa ser conferido.
+   O verde forte marca a próxima ação e o valor. O vermelho é só para o que precisa ser conferido.
    light-dark() escolhe a cor pelo color-scheme, que segue o sistema até a pessoa trocar no botão. */
 :root {
   --fundo: light-dark(#f3eee3, #0f110e);
@@ -23,9 +23,9 @@
   --cor: light-dark(#294c26, #85d97d);
   --cor-fraca: light-dark(#c0cdad, #2d482a);
   --sobre-cor: light-dark(#f3eee3, #111111);
-  --alerta: #f0b94a;
+  --alerta: light-dark(#ad2a17, #ff7361);
+  --sobre-alerta: light-dark(#ffffff, #111111);
   --grifo: light-dark(#c6dc9c, #2f5a2b);
-  --duvida: light-dark(#ad2a17, #f0b94a);
   --papel: light-dark(#ffffff, #090b09);
   --faixa: light-dark(#ece6d9, transparent);
   color-scheme: light dark;
@@ -47,7 +47,7 @@ a { color: inherit; text-underline-offset: .2em; }
 body { min-height: 100dvh; display: flex; flex-direction: column; }
 header, main, #avisos { width: 100%; max-width: 72rem; margin: 0 auto; padding-inline: clamp(1.25rem, 4vw, 3rem); }
 header { display: flex; flex-wrap: wrap; row-gap: .5rem; justify-content: space-between; align-items: center; padding-block: 1.5rem; }
-.logo { font-size: 1.375rem; font-weight: 700; text-decoration: none; }
+.logo { margin-right: auto; font-size: 1.375rem; font-weight: 700; text-decoration: none; }
 .logo::before { content: "> "; color: var(--cor); }
 /* No claro, a tela é papel: letra de máquina de escrever e sem o sinal de terminal. */
 :root[data-modo="claro"] { font-family: "Courier Prime", "Courier New", monospace; }
@@ -80,7 +80,6 @@ h1 { font-size: clamp(1.5rem, 3.3vw, 2.375rem); font-weight: 600; line-height: 1
 .discreto:hover { color: var(--texto); }
 .principal { background: var(--cor); color: var(--sobre-cor); }
 .principal:hover { background: var(--texto); color: var(--fundo); }
-#ver-documentos, #enviar-outro { margin-left: auto; }
 #modo { width: 3rem; margin-left: .75rem; padding: 0; }
 #modo svg { width: 1.375rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #modo:not(.escuro) .sol, #modo.escuro .lua { display: none; }
@@ -89,7 +88,7 @@ h1 { font-size: clamp(1.5rem, 3.3vw, 2.375rem); font-weight: 600; line-height: 1
 #avisos p { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .75rem; padding: .75rem 1.25rem; background: var(--realce); font-weight: 500; }
 #avisos button { border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 
-/* 1. Enviar: a única coisa para fazer nesta página é o bloco amarelo. */
+/* 1. Enviar: a única coisa para fazer nesta página é o bloco grande. */
 #enviar { flex: 1; display: flex; flex-direction: column; padding-block: clamp(1rem, 4vh, 3rem) 2rem; }
 #enviar > p { margin-top: .75rem; font-size: 1.25rem; }
 #area {
@@ -175,8 +174,8 @@ h1 { font-size: clamp(1.5rem, 3.3vw, 2.375rem); font-weight: 600; line-height: 1
 .problema li::first-letter { text-transform: uppercase; }
 .problema li + li { margin-top: .5rem; }
 .problema p { margin-top: .5rem; color: var(--apagado); }
-.carimbo { display: inline-block; padding: 0 .375rem; background: var(--alerta); color: #111111; }
-.duvida :is(h1, dd) { text-decoration: underline wavy var(--duvida) 2px; text-underline-offset: .25em; }
+.carimbo { display: inline-block; padding: 0 .375rem; background: var(--alerta); color: var(--sobre-alerta); }
+.duvida :is(h1, dd) { text-decoration: underline wavy var(--alerta) 2px; text-underline-offset: .25em; }
 mark { padding: 0 .2em; background: var(--grifo); color: inherit; font-weight: 700; }
 .revisao .original { align-self: start; }
 @media (min-width: 52.01rem) {
@@ -207,7 +206,7 @@ dl .valor { font-size: 2.25rem; font-weight: 700; line-height: 1.2; letter-spaci
 .edicao input::placeholder { color: var(--apagado); font-weight: 400; }
 .edicao .escolha { display: flex; align-items: center; }
 .edicao .escolha select { padding-left: .75rem; font-weight: 600; }
-.edicao .duvida input { border: 2px solid var(--duvida); }
+.edicao .duvida input { border: 2px solid var(--alerta); }
 .edicao .acoes { margin-top: 1rem; }
 
 .original { position: sticky; top: 1.5rem; }
@@ -225,6 +224,9 @@ dl .valor { font-size: 2.25rem; font-weight: 700; line-height: 1.2; letter-spaci
   section.texto, #documento:has(iframe) details[open], #documento:has(iframe) details[open]::details-content { flex: 1; display: flex; flex-direction: column; }
   section.texto pre, #documento:has(iframe) details pre { flex: 1 0 16rem; min-height: 16rem; max-height: none; margin-bottom: 0; }
 }
+
+.sem-original { display: grid; place-items: center; min-height: 20rem; padding: 2rem; border: 2px dashed var(--linha); color: var(--apagado); text-align: center; }
+.sem-original p { max-width: 26rem; }
 
 .sumiu { grid-column: 1 / -1; margin-top: 14vh; text-align: center; }
 /* Enquanto lê, cada campo é uma linha pontilhada, como num formulário a preencher. */
@@ -305,7 +307,7 @@ input[type="checkbox"] { width: 1.375rem; height: 1.375rem; margin: 0; accent-co
 #lista b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.25rem; font-weight: 600; }
 #lista span { color: var(--apagado); }
 #lista .direita { text-align: right; }
-#lista .revisar .direita:last-child { justify-self: end; padding: 0 .375rem; background: var(--alerta); color: #111111; }
+#lista .revisar .direita:last-child { justify-self: end; padding: 0 .375rem; background: var(--alerta); color: var(--sobre-alerta); }
 
 dialog { max-width: 30rem; padding: 2rem; border: 0; background: var(--campo); color: var(--texto); }
 dialog::backdrop { background: rgb(0 0 0 / .75); }

@@ -6,6 +6,7 @@ python -m papelada enviar conta.pdf foto.jpg põe documentos na fila
 python -m papelada lista                     mostra os documentos e os status
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -51,7 +52,8 @@ def api() -> None:
     import uvicorn
 
     # 127.0.0.1 só aceita conexões deste computador. Os documentos não ficam visíveis na rede.
-    uvicorn.run("papelada.api.app:app", host="127.0.0.1", port=8000)
+    # No Docker o endereço muda, e quem faz essa restrição é o compose.yaml.
+    uvicorn.run("papelada.api.app:app", host=os.environ.get("PAPELADA_HOST", "127.0.0.1"), port=8000)
 
 
 match sys.argv[1:]:

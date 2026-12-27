@@ -1,0 +1,53 @@
+name: papelada
+
+services:
+  api:
+    build: .
+    image: papelada
+    command: python -m papelada api
+    # Só este computador acessa: não há login.
+    ports: ["127.0.0.1:${PORTA:-8000}:8000"]
+    volumes: [dados:/dados]
+    depends_on:
+      modelo: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  worker:
+    image: papelada
+    command: python -m papelada worker
+    environment:
+      OLLAMA_URL: http://ollama:11434
+    volumes: [dados:/dados]
+    # O mesmo sinal do Ctrl+C: o documento que estava sendo lido volta para a fila.
+    stop_signal: SIGINT
+    depends_on:
+      api: { condition: service_started }
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.26
+    volumes: [modelos:/root/.ollama]
+    # Tem placa NVIDIA? Tire o # da linha abaixo. Sem a placa, o Docker se recusa a abrir com ela.
+    # gpus: all
+    environment:
+      # A placa leva uns 2 minutos para se preparar na primeira leitura. No volume, isso não se perde.
+      CUDA_CACHE_PATH: /root/.ollama/cuda
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  # Baixa o modelo na primeira vez e termina. Nas outras, ele já está no volume e não usa a internet.
+  modelo:
+    image: ollama/ollama:0.40.26
+    environment:
+      OLLAMA_HOST: ollama:11434
+      MODELO: qwen3.5:4b # o mesmo de papelada/processamento/extracao.py
+    entrypoint: ["sh", "-c", 'ollama show "$$MODELO" > /dev/null 2>&1 || ollama pull "$$MODELO"']
+    depends_on:
+      ollama: { condition: service_healthy }
+
+volumes:
+  dados:
+  modelos:
